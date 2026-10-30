@@ -14,19 +14,22 @@ authors:
 affiliations:
   - name: Département d'informatique et de recherche opérationnelle, Université de Montréal, Canada
     index: 1
-date: 19 October 2026
+date: 30 October 2026
 bibliography: paper.bib
 ---
 
 # Summary
 
-Stochastic simulation rarely needs one stream of random numbers; it needs many,
-each reproducible on its own and provably disjoint from the others.
-`RandomDataStreams.jl` provides the stream and substream object model of
-L'Ecuyer et al. [@lecuyer:2002] for Julia, applied uniformly to four families of
-generator: the combined multiple recursive generators MRG32k3a and MRG63k3a, the F2-linear
-xoshiro and xoroshiro families [@blackman:2021], PCG [@oneill:2014], and the
-counter-based generators Philox and Threefry [@salmon:2011].
+Stochastic simulation rarely needs one stream of random numbers. The
+variance-reduction techniques it relies on — common random numbers, antithetic
+variates, randomized quasi-Monte Carlo — need many, each reproducible on its own
+and provably disjoint from the others, and variate transforms that keep the
+coupling between them. `RandomDataStreams.jl` provides the stream and substream
+object model of L'Ecuyer et al. [@lecuyer:2002] for Julia, applied uniformly to
+four families of generator: the combined multiple recursive generators MRG32k3a
+and MRG63k3a, the F2-linear xoshiro and xoroshiro families [@blackman:2021], PCG
+[@oneill:2014], and the counter-based generators Philox and Threefry
+[@salmon:2011].
 
 Every generator answers to the same calls — `next_stream!`, `next_substream!`,
 `reset_substream!`, `reset_stream!`, `advance_state!`, `get_state`,
@@ -48,10 +51,7 @@ needed when a model variant consumes a different amount of randomness than the
 variant it is compared against. The model of L'Ecuyer et al. [@lecuyer:2002]
 answers both: streams are separated by jumps too large to overlap in any
 feasible run, and substream boundaries are anchored, so returning to the start
-of a substream lands in the same place however much of it was consumed. The
-same holds past the uniforms: `randn` and `randexp` draw by inversion, one
-uniform per variate through a monotone map, so that common random numbers and
-antithetic variates carry through to the normals and exponentials built on them.
+of a substream lands in the same place however much of it was consumed.
 
 Julia's standard library offers no such abstraction, and neither does its
 package ecosystem (see *State of the field*). A simulation practitioner moving
@@ -119,30 +119,66 @@ SmallCrush alone, while sixty-four of them interleaved fail it with fourteen of
 fifteen $p$-values at zero — a defect that cannot arise in a package with no
 jump-based streams to test.
 
-# Validation
+<!-- build vs. contribute: JOSS asks for it explicitly; authors to confirm the reasoning -->
+It is a package of its own rather than a contribution to one of those above
+because the stream model is an interface across families: added to
+`RandomNumbers.jl` or to `Random123.jl`, it would cover that package's
+generators only, and neither has MRG32k3a.
 
-Every generator is pinned to an independent reference: the test vectors of
-Salmon et al. [@salmon:2011] for Philox and Threefry, the C implementations
-published at `xoshiro.di.unimi.it` for the xoshiro and xoroshiro families, and
-NumPy — whose `default_rng()` is PCG64 — for both PCG variants, matching outputs
-and final state. These are tests in the suite, not claims in a comment.
+# Software design
 
-Statistical testing calls TestU01 [@lecuyer:2007] directly, through its
-`TestU01_jll` binary, along three axes rather than one. The conventional axis
-tests a single stream. The second interleaves many streams in round-robin, which
-tests the streams against each other and is the construction WSC 2021
-[@lecuyer:2021] calls for; it is what revealed the PCG jump-distance defect
-described above. It takes either of the two constructions that paper
-describes: separate streams, or the substreams of one stream, which is how
-cuRAND hands them out.
-The third tests the integer paths at bit level, which the $U(0,1)$ batteries
-never examine, since Crush inspects only the high bits of a floating-point
-output.
+The package rests on two abstract types: a stream, `AbstractStreamableRNG`, is
+a `Random.AbstractRNG` that knows where its stream and its current substream
+begin; a generator, `AbstractRNGStream`, is the factory that hands streams out.
+Streams therefore share no state, and one per replication or per thread needs
+no synchronisation. The factory is the one object not to share, which is why
+`next_stream!(gen, n)` hands out $n$ streams at once.
 
-The test suite runs SmallCrush on all three axes as an installation check.
-Crush and BigCrush are validation exercises rather than installation checks, and
-run on demand through a campaign driver that executes the matrix as independent
-processes and resumes where it left off.
+Each family meets the same contract by its own means: matrix powers for the
+MRGs, the jump polynomials of Blackman and Vigna [@blackman:2021] for xoshiro
+and xoroshiro, the closed-form jump of the underlying linear congruential
+generator for PCG, and, for the counter-based generators, one key per stream
+and the high half of the counter for substreams. The unit of `advance_state!` is
+one draw for every generator, in either direction. The code is generic wherever
+the families allow it: the nine xoshiro and xoroshiro variants are one
+parametric type, and Philox and Threefry, in both word sizes, another, so a new
+counter-based generator supplies little more than its bijection.
+
+Where a faster method and one that preserves the coupling between runs both
+exist, the package takes the second. `randn` and `randexp` draw by inversion
+rather than by the Ziggurat of Julia's standard library: a normal costs a few
+nanoseconds more, but it is a monotone function of one uniform, whereas the
+Ziggurat consumes a variable number of uniforms per variate and breaks the
+alignment that common random numbers and antithetic variates depend on.
+Likewise, every floating-point draw is an odd multiple of $2^{-p}$ in $(0, 1)$,
+at the cost of one bit of resolution: inversion is finite for every draw, and
+$1 - u$ is exact and is itself a possible draw.
+
+GPU support is a package extension, loaded only with `CUDA.jl`. Its kernels
+compute element $k$ of a fill with the same pure function the CPU tests check
+against the stream object, using only operations that IEEE 754 rounds
+correctly, so the draws are identical on both devices.
+
+Correctness is pinned to independent references: the test vectors of Salmon et
+al. [@salmon:2011] for Philox and Threefry, the C code published at
+`xoshiro.di.unimi.it` for xoshiro and xoroshiro, and NumPy, whose
+`default_rng()` is PCG64, for both PCG variants. Statistical testing calls
+TestU01 [@lecuyer:2007] along three axes: a single stream; many streams
+interleaved in round-robin — separate streams, or the substreams of one stream
+as cuRAND hands them out — which tests the streams against each other, as WSC
+2021 [@lecuyer:2021] calls for, and revealed the PCG defect above; and the
+integer paths at bit level, which the $U(0,1)$ batteries never examine. The test
+suite runs SmallCrush on all three axes; Crush and BigCrush run on demand,
+through a campaign driver that runs the matrix as independent processes and
+resumes where it left off.
+
+# Research impact statement
+
+<!-- TODO (authors): realized use first: publications, theses or projects that have used the package since 2018, and users outside the authors' groups. JOSS wants specific evidence here, not intentions. -->
+`RandomDataStreams.jl` has been registered in Julia's General registry since
+August 2026, in four versions so far, the latest 0.4.1. Its test suites are the
+instrument of a companion paper on testing multiple-stream generators, in
+preparation for the Winter Simulation Conference 2027.
 
 <!-- measured at 2b485cd (v0.3.0), a869931 (three more interleaved shapes) and 638e13c (substreams); v0.4.0 leaves the uniforms unchanged -->
 BigCrush has run 105 times: on a single stream for each of the seventeen
@@ -154,18 +190,34 @@ is 17,769 statistics. None fell outside $[10^{-10}, 1 - 10^{-10}]$, the usual
 threshold for a clear failure. Thirty-four fell outside $[0.001, 0.999]$ once
 the flaw below is corrected (forty without the correction), against about 35.5
 expected by chance. None persisted when replayed on output disjoint from the
-original. The per-run results are in the package documentation.
+original. The package documentation gives, for each campaign, the commit it ran
+at, the commands that reproduce it, and the results of every run.
 
 <!-- measured at 405fe65; correction fixed before computing, applied to the campaigns above -->
 The campaigns also exposed a flaw in BigCrush itself. Its CollisionOver tests
-on small alphabets compare the number of collisions among overlapping tuples
-with a Poisson law, but such collisions come in clumps. On TestU01's own AES,
-with no Julia code involved, the variance at alphabet size 4 is 1.76 times the
-Poisson value (95% interval [1.50, 2.10]), against the 5/3 that clumping
-predicts. Each of the two tests concerned therefore flags a perfect generator
-about 1.7% of the time rather than 0.2%. A compound Poisson law with clumps of
-geometric length has that variance. Comparing the count with it instead brings
-these p-values back to uniform (Kolmogorov–Smirnov $p = 0.76$, against 0.019).
+on small alphabets compare a count of collisions among overlapping tuples with
+a Poisson law, but such collisions come in clumps: on TestU01's own AES, with no
+Julia code involved, the variance at alphabet size 4 is 1.76 times the Poisson
+value (95% interval [1.50, 2.10]), and the two tests concerned flag a perfect
+generator about 1.7% of the time rather than 0.2%. A compound Poisson law with
+clumps of geometric length brings these p-values back to uniform
+(Kolmogorov–Smirnov $p = 0.76$, against 0.019).
+
+# AI usage disclosure
+
+<!-- TODO (authors): a draft from the git history. Confirm every statement, name any other tool used (in particular before 29 August 2026, and in commits without a trailer), and say what you checked by hand; JOSS treats an incomplete disclosure as an ethical breach. -->
+<!-- counted at 6b85f10: non-merge commits on master, and their Co-Authored-By trailers -->
+Generative AI was used in developing the package and in writing this paper.
+Since 29 August 2026, the authors have worked with Claude Code (Anthropic), with
+the models Claude Opus 5, Claude Opus 5.5 and Claude Sonnet 5: 99 of the 165
+non-merge commits on the main branch are marked as co-authored with one of
+them, across source code, tests, documentation, campaign scripts and drafts
+of this paper. The authors made the design decisions — the stream model,
+inversion over the Ziggurat, and the campaign protocols, whose decision rules
+were fixed before any statistic was computed — and reviewed every change before
+it was merged. Correctness rests on checks that do not depend on the model:
+outputs of independent implementations, continuous integration on Linux, macOS
+and Windows, and the statistical batteries.
 
 # Acknowledgements
 
