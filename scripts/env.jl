@@ -21,6 +21,18 @@
 # file watcher that should have woken them never fired. A job whose Manifest is
 # already right sets the active project the way `Pkg.activate` does underneath,
 # and touches nothing in the depot.
+#
+# On Julia 1.11 and later, `Pkg.develop` also writes a `[sources]` entry with the
+# checkout's absolute path into the script's `Project.toml`. That file is
+# tracked, so the next job's provenance would mark every result "dirty" -- and
+# the path, private to one machine, would be one `git commit -a` away from the
+# repository. The Manifest, which is ignored by git, already records the same
+# path, and it is what code loading and `_manifest_current` read; the
+# `Project.toml` is therefore put back byte for byte once the resolution is done.
+# The price is cosmetic: a later manual `Pkg.status()` there warns that the
+# project changed since the Manifest was resolved. `Pkg.resolve()` would silence
+# it only by writing `[sources]` back, and the scripts never call Pkg once the
+# Manifest is in place.
 
 using Pkg, TOML
 
@@ -68,9 +80,15 @@ function ensure_checkout_env(scriptdir::AbstractString)
     if _manifest_current(scriptdir, root)
         Base.set_active_project(joinpath(scriptdir, "Project.toml"))
     else
-        Pkg.activate(scriptdir)
-        Pkg.develop(path = root)
-        Pkg.instantiate()
+        project = joinpath(scriptdir, "Project.toml")
+        original = read(project)
+        try
+            Pkg.activate(scriptdir)
+            Pkg.develop(path = root)
+            Pkg.instantiate()
+        finally
+            read(project) == original || write(project, original)
+        end
     end
     return root
 end
