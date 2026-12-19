@@ -24,6 +24,10 @@
 #                                         streams, v values from each in turn
 #                                         (default 64x1)
 #   --generator=<name>[,<name>]|all       default all
+#   --skip=<n>                            start every job past the first n
+#                                         streams (substreams for the
+#                                         substreams suite); default 0. See
+#                                         "Replicating" below
 #   --jobs=<n>                            concurrent processes (default: cores/4)
 #   --out=<dir>                           default testu01-results
 #   --calibrate                           run ONE job, report its cost, exit
@@ -34,6 +38,15 @@
 # work: one line per (battery, suite, generator) that completed, and for the
 # interleaved and substreams suites per shape. Re-running the same command skips those and does
 # the rest. Interrupting loses only the jobs actually in flight.
+#
+# Replicating. The seeds are fixed, so the same command on another machine
+# reproduces a campaign's p-values -- a check of the harness, not new evidence.
+# `--skip=<n>` runs the same matrix on other streams: each job starts past the
+# first n streams (validate.jl's --skip), so a campaign whose n clears every
+# stream an earlier one and its replays drew from is an independent
+# replication of it. A job's skip is part of what identifies it: the run
+# directory of a job with a skip ends in `-skip<n>`, and `summary.tsv` records
+# it, so the same --out can hold a campaign and its replication side by side.
 #
 # Stopping cleanly. `touch <out>/STOP` makes the driver stop launching new jobs
 # and wait for the running ones -- the way to end a campaign without throwing
@@ -112,6 +125,7 @@ function parse_args(args)
                             "generator" => "all", "out" => "testu01-results",
                             "jobs" => max(1, Sys.CPU_THREADS ÷ 4), "bits" => "",
                             "bits-battery" => BITS_BATTERIES, "shapes" => [DEFAULT_SHAPE],
+                            "skip" => 0,
                             "calibrate" => false, "status" => false, "list" => false)
     for a in args
         if a in ("--calibrate", "--status", "--list")
@@ -121,7 +135,7 @@ function parse_args(args)
             i === nothing && error("option needs a value: $a")
             k, v = a[3:i-1], a[i+1:end]
             haskey(opts, k) || error("unknown option: $a")
-            opts[k] = k == "jobs" ? parse(Int, v) :
+            opts[k] = k in ("jobs", "skip") ? parse(Int, v) :
                       k == "bits-battery" ? String.(split(v, ',')) :
                       k == "shapes" ? parse_shapes(v) : v
         else
@@ -131,6 +145,7 @@ function parse_args(args)
     isempty(opts["battery"]) &&
         error("--battery is required: one of " * join(BATTERIES, ", "))
     opts["battery"] in BATTERIES || error("unknown battery: $(opts["battery"])")
+    opts["skip"] >= 0 || error("--skip cannot be negative")
     for b in opts["bits-battery"]
         b in BATTERIES || error("unknown battery for the bits suite: $b")
     end
@@ -166,50 +181,68 @@ end
 function matrix(opts)
     names  = selection(opts["generator"], generator_names(), "generator")
     suites = opts["suite"] == "all" ? ALL_SUITES : selection(opts["suite"], SUITES, "suite")
-    return [(b, s, g, h) for s in suites for h in shapes_for(s, opts)
-                         for g in names for b in batteries_for(s, opts)]
+    k = opts["skip"]
+    return [(b, s, g, h, k) for s in suites for h in shapes_for(s, opts)
+                            for g in names for b in batteries_for(s, opts)]
 end
 
-# A job is (battery, suite, generator, shape), the shape empty outside the
-# interleaved and substreams suites. Both summary files keep streams and values in columns 12
-# and 13; a line without them predates --shapes and ran the default.
-function job_key(fields)
+const Job = Tuple{String,String,String,String,Int}
+
+# A job is (battery, suite, generator, shape, skip), the shape empty outside the
+# interleaved and substreams suites. Both summary files name their columns in
+# their first line, and the two keep them in different places: a column is
+# found by its name. A line without streams and values predates --shapes and
+# ran the default shape; one without a skip predates --skip and skipped none.
+function job_key(fields, cols)::Job
+    col(name) = (i = get(cols, name, 0); 1 <= i <= length(fields) ? String(fields[i]) : "")
     b, s, g = String(fields[2]), String(fields[3]), String(fields[4])
-    s in SHAPED_SUITES || return (b, s, g, "")
-    st = length(fields) >= 13 ? fields[12] : ""
-    va = length(fields) >= 13 ? fields[13] : ""
-    return (b, s, g, isempty(st) || isempty(va) ? DEFAULT_SHAPE : "$(st)x$(va)")
+    k = something(tryparse(Int, col("skip")), 0)
+    s in SHAPED_SUITES || return (b, s, g, "", k)
+    st, va = col("streams"), col("values")
+    return (b, s, g, isempty(st) || isempty(va) ? DEFAULT_SHAPE : "$(st)x$(va)", k)
 end
+
+# Where the two columns sat before the files were read by name; a summary with
+# no header line at all is read this way.
+const UNNAMED_COLUMNS = Dict("streams" => 12, "values" => 13)
 
 "Finished jobs, from the consolidated index and from each job's own directory."
 function finished(out)
-    done = Set{NTuple{4,String}}()
+    done = Set{Job}()
     for f in [joinpath(out, "summary.tsv");
               filter(isfile, [joinpath(root, "summary.tsv")
                               for (root, _, _) in walkdir(joinpath(out, "runs"), onerror = _ -> nothing)])]
         isfile(f) || continue
+        cols = UNNAMED_COLUMNS
         for (i, line) in enumerate(eachline(f))
-            i == 1 && startswith(line, "timestamp") && continue
             fields = split(line, '\t')
-            length(fields) >= 4 && push!(done, job_key(fields))
+            if i == 1 && startswith(line, "timestamp")
+                cols = Dict(String(c) => j for (j, c) in enumerate(fields))
+                continue
+            end
+            length(fields) >= 4 && push!(done, job_key(fields, cols))
         end
     end
     return done
 end
 
-function job_id(b, s, g, h)
+function job_id(b, s, g, h, k)
     gen = replace(g, r"[^\w]" => "_")
-    return isempty(h) ? "$(b)-$(s)-$(gen)" : "$(b)-$(s)-$(h)-$(gen)"
+    id = isempty(h) ? "$(b)-$(s)-$(gen)" : "$(b)-$(s)-$(h)-$(gen)"
+    return k == 0 ? id : "$(id)-skip$(k)"
 end
 
 "One job as the logs and the status report show it."
-describe((b, s, g, h)) = @sprintf("%-9s %-17s %-16s", b, isempty(h) ? s : "$s $h", g)
+function describe((b, s, g, h, k))
+    line = @sprintf("%-9s %-17s %-16s", b, isempty(h) ? s : "$s $h", g)
+    return k == 0 ? line : "$line skip $k"
+end
 
 # Running one job as its own process -------------------------------------------
 
 function launch(job, opts)
-    b, s, g, h = job
-    dir = joinpath(opts["out"], "runs", job_id(b, s, g, h))
+    b, s, g, h, k = job
+    dir = joinpath(opts["out"], "runs", job_id(b, s, g, h, k))
     mkpath(dir)
     cmd = `$(Base.julia_cmd()) --startup-file=no $VALIDATE
            --battery=$b --suite=$s --generator=$g --out=$dir`
@@ -217,6 +250,9 @@ function launch(job, opts)
         st, va = shape_parts(h)
         cmd = `$cmd --streams=$st --values=$va`
     end
+    # Only when there is one, so that a job without a skip is the command it
+    # always was.
+    k == 0 || (cmd = `$cmd --skip=$k`)
     # The size only means anything to the bit-level batteries, and validate.jl
     # rejects an option it does not expect, so it is passed only when it applies.
     if !isempty(opts["bits"]) && b in BIT_BATTERIES
@@ -229,7 +265,7 @@ function launch(job, opts)
             proc = run(pipeline(cmd, stdout = io, stderr = io), wait = false), io = io)
 end
 
-function reap!(running, out, log)
+function reap!(running, out, log, with_skip)
     still = similar(running, 0)
     for r in running
         if process_running(r.proc)
@@ -237,19 +273,40 @@ function reap!(running, out, log)
             continue
         end
         close(r.io)
-        b, s, g, h = r.job
+        b, s, g, h, k = r.job
         elapsed = time() - r.started
         okay = success(r.proc)
         note(log, string(describe(r.job), " ", okay ? "done" : failure(r.proc),
                          " in ", human(elapsed)))
         st, va = isempty(h) ? ("", "") : shape_parts(h)
         okay && open(joinpath(out, "summary.tsv"), "a") do io
-            println(io, join((now(), b, s, g, round(elapsed, digits = 1),
-                              relpath(r.dir, out), VERSION, Sys.CPU_NAME,
-                              PROV.commit, PROV.dirty, PROV.version, st, va), '\t'))
+            row = (now(), b, s, g, round(elapsed, digits = 1),
+                   relpath(r.dir, out), VERSION, Sys.CPU_NAME,
+                   PROV.commit, PROV.dirty, PROV.version, st, va)
+            println(io, join(with_skip ? (row..., k) : row, '\t'))
         end
     end
     return still
+end
+
+"""
+    summary_skip_column(path, header, skip) -> Bool
+
+Start the index at `path` with `header`, whose last column is `skip`, and say
+whether rows are to carry that column. An index started before `--skip` existed
+has no such column: rows without a skip keep being appended in its layout, and
+a campaign with one is refused there. validate.jl does the same with its own
+summary.
+"""
+function summary_skip_column(path::AbstractString, header::AbstractString, skip::Integer)
+    if !isfile(path)
+        open(io -> println(io, header), path, "w")
+        return true
+    end
+    "skip" in split(readline(path), '\t') && return true
+    skip == 0 && return false
+    error("$path was started before --skip existed and has no column to record it; " *
+          "give this campaign another --out")
 end
 
 # Reporting --------------------------------------------------------------------
@@ -319,9 +376,9 @@ function main(args)
     mkpath(out)
     log = joinpath(out, "campaign.log")
     index = joinpath(out, "summary.tsv")
-    isfile(index) || open(io -> println(io,
+    with_skip = summary_skip_column(index,
         "timestamp\tbattery\tsuite\tgenerator\tseconds\tdir\tjulia\tcpu\t" *
-        "commit\tdirty\tpkgversion\tstreams\tvalues"), index, "w")
+        "commit\tdirty\tpkgversion\tstreams\tvalues\tskip", opts["skip"])
 
     if opts["status"]
         status(opts); return
@@ -344,6 +401,7 @@ function main(args)
               "Julia $VERSION, $(Sys.CPU_NAME), $(Sys.CPU_THREADS) threads")
     note(log, provenance_line(PROV))
     opts["calibrate"] && note(log, "calibration: one job only, to measure before committing")
+    opts["skip"] > 0 && note(log, "every job starts past the first $(opts["skip"]) stream(s) (--skip)")
 
     running = Any[]
     queue = copy(todo)
@@ -363,7 +421,7 @@ function main(args)
                 push!(running, launch(job, opts))
             end
             sleep(5)
-            running = reap!(running, out, log)
+            running = reap!(running, out, log, with_skip)
             stopping && isempty(running) && break
         end
     catch err
@@ -372,7 +430,7 @@ function main(args)
                   "re-run the same command to resume")
         while !isempty(running)
             sleep(5)
-            running = reap!(running, out, log)
+            running = reap!(running, out, log, with_skip)
         end
     end
 
