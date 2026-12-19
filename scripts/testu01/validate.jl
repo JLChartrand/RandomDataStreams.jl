@@ -21,6 +21,9 @@
 #   --streams=<n>                         streams of the interleaved and
 #                                         substreams suites (64)
 #   --values=<n>                          values per stream in turn (1)
+#   --skip=<n>                            streams to pass over first (0); for
+#                                         the substreams suite, substreams of
+#                                         stream 1. See "Skipping" below
 #   --bits=<n>                            bits for alphabit/rabbit (2^30)
 #   --out=<dir>                           default testu01-results
 #   --list                                print the plan and exit
@@ -34,6 +37,17 @@
 # singled out. BigCrush's ten CollisionOver statistics are classified on a
 # corrected p-value, which `pvalues.tsv` carries beside TestU01's (see
 # `TU01.correct`).
+#
+# Skipping. The seeds are fixed, so running a suite again reproduces its
+# p-values exactly -- which is what makes a campaign reproducible, and also why
+# re-running one is no replication. `--skip=<n>` starts the run past the first n
+# streams: `single` and `bits` take stream n+1, `interleaved` streams n+1 to
+# n+streams, and `substreams` substreams n+1 to n+streams of stream 1. Advancing
+# a stream is a jump-ahead, not a draw, so any n costs nothing; output that
+# starts past everything an earlier campaign drew is disjoint from it. The log
+# header and `summary.tsv` record n, and replay.jl reads it back so that its own
+# streams start past the run's. `--skip=0` builds exactly what this script built
+# before the option existed.
 
 include(joinpath(@__DIR__, "..", "env.jl"))
 ensure_checkout_env(@__DIR__)
@@ -155,24 +169,49 @@ const SUITE_NAMES = ["single", "interleaved", "substreams", "bits"]
 shaped(suite::AbstractString) = suite in ("interleaved", "substreams")
 
 """
+    source(suite, name, opts) -> Function
+
+The Julia side of one run: the closure TestU01 will call, returning a `Float64`
+in (0, 1), or a `UInt32` for the `bits` suite. `opts` needs `streams`, `values`
+and `skip`. With `skip = 0` these are the streams every campaign before
+`--skip` drew from.
+"""
+function source(suite::String, name::String, opts)
+    suite == "substreams" &&
+        return _interleaved(substreams_of(make_rng(name), opts.streams; skip = opts.skip), opts.values)
+    g = stream_gen(name)
+    for _ in 1:opts.skip
+        next_stream!(g)
+    end
+    if suite == "single"
+        return _single_stream(next_stream!(g))
+    elseif suite == "interleaved"
+        return _interleaved([next_stream!(g) for _ in 1:opts.streams], opts.values)
+    elseif suite == "bits"
+        return _bit_stream(next_stream!(g))
+    end
+    error("unknown suite: $suite")
+end
+
+"""
     build(suite, name, opts) -> TU01.Gen
 
 The live TestU01 generator for one run. Free it with `TU01.free!`, or let
 `TU01.withgen` do it: the library keeps exactly one at a time.
 """
-function build(suite::String, name::String, opts)
-    if suite == "single"
-        return TU01.Gen(_single_stream(make_rng(name)), name)
-    elseif suite == "interleaved"
-        g = stream_gen(name)
-        return TU01.Gen(_interleaved([next_stream!(g) for _ in 1:opts.streams], opts.values), name)
-    elseif suite == "substreams"
-        return TU01.Gen(_interleaved(substreams_of(make_rng(name), opts.streams), opts.values), name)
-    elseif suite == "bits"
-        return TU01.bitgen(_bit_stream(make_rng(name)), name)
-    end
-    error("unknown suite: $suite")
-end
+build(suite::String, name::String, opts) =
+    suite == "bits" ? TU01.bitgen(source(suite, name, opts), name) :
+                      TU01.Gen(source(suite, name, opts), name)
+
+"""
+    skip_line(suite, skip) -> String
+
+The log header line recording `skip`. replay.jl writes the same line for its
+own skip, and reads it back from a run's log with `log_skip`.
+"""
+skip_line(suite::AbstractString, skip::Integer) =
+    string(suite == "substreams" ? "# substreams of stream 1 skipped" : "# streams skipped",
+           " before building the generator: ", skip)
 
 """
     closure_unsupported(err) -> Bool
@@ -220,6 +259,26 @@ function tsv(path::AbstractString, header::AbstractString)
     return path
 end
 
+"""
+    summary_skip_column(path, header, skip) -> Bool
+
+Start the summary at `path` with `header`, whose last column is `skip`, and say
+whether rows are to carry that column. A summary started before `--skip` existed
+has no such column; rows without a skip keep being appended in its layout, as
+they always were, and a run with one is refused there rather than recorded
+where nothing would show it was not the run that directory already holds.
+"""
+function summary_skip_column(path::AbstractString, header::AbstractString, skip::Integer)
+    if !isfile(path)
+        open(io -> println(io, header), path, "w")
+        return true
+    end
+    "skip" in split(readline(path), '\t') && return true
+    skip == 0 && return false
+    error("$path was started before --skip existed and has no column to record it; " *
+          "give this run another --out")
+end
+
 # Each entry runs one battery over a live generator and returns its statistics.
 # The bit-level batteries take the number of bits to consume, which is why they
 # are given the options rather than the generator alone.
@@ -250,7 +309,7 @@ const BIT_BATTERIES = ("alphabit", "rabbit")
 
 function parse_args(args)
     opts = (battery = "smallcrush", suite = "single", generator = "all",
-            streams = 64, values = 1, bits = 2.0^30, out = "testu01-results",
+            streams = 64, values = 1, skip = 0, bits = 2.0^30, out = "testu01-results",
             list = false, quiet = false)
     for a in args
         if a == "--list"
@@ -264,6 +323,7 @@ function parse_args(args)
             k == "generator" ? (opts = merge(opts, (generator = v,))) :
             k == "streams"   ? (opts = merge(opts, (streams = parse(Int, v),))) :
             k == "values"    ? (opts = merge(opts, (values = parse(Int, v),))) :
+            k == "skip"      ? (opts = merge(opts, (skip = parse(Int, v),))) :
             k == "bits"      ? (opts = merge(opts, (bits = parse(Float64, v),))) :
             k == "out"       ? (opts = merge(opts, (out = v,))) :
             error("unknown option: $a")
@@ -271,6 +331,7 @@ function parse_args(args)
             error("unexpected argument: $a")
         end
     end
+    opts.skip >= 0 || error("--skip cannot be negative")
     haskey(BATTERIES, opts.battery) ||
         error("unknown battery: $(opts.battery) (have $(join(sort(collect(keys(BATTERIES))), ", ")))")
     opts.bits > 0 || error("--bits must be positive")
@@ -311,6 +372,8 @@ function main(args)
     println(provenance_line(PROV))
     println(length(runs), " run(s), each taking ", duration, " for this battery")
     opts.battery in BIT_BATTERIES && @printf("%.0f bits per run (--bits)\n", opts.bits)
+    opts.skip > 0 && println(opts.skip, " stream(s) skipped first (--skip), ",
+                             "substreams in the substreams suite")
     println()
     for (n, s) in runs
         @printf("  %-16s %s\n", n, s)
@@ -322,10 +385,10 @@ function main(args)
 
     mkpath(opts.out)
     index = joinpath(opts.out, "summary.tsv")
-    isfile(index) || open(io -> println(io,
+    with_skip = summary_skip_column(index,
         "timestamp\tbattery\tsuite\tgenerator\tseconds\tlog\tjulia\tcpu\t" *
-        "commit\tdirty\tpkgversion\tstreams\tvalues\tbits\tstatistics\tsuspect\tfailed\tminp"),
-        index, "w")
+        "commit\tdirty\tpkgversion\tstreams\tvalues\tbits\tstatistics\tsuspect\tfailed\tminp\tskip",
+        opts.skip)
     # One line per statistic, for every run in this directory: the exact
     # p-values, which the printed report only ever shows in its own formatting
     # ("eps", "1 -  3.0e-9"). Classifying against 1e-10 is not something to do
@@ -364,7 +427,11 @@ function main(args)
                 shaped(suite) &&
                     println(io, "# ", opts.streams, " streams, ", opts.values, " value(s) each, round-robin")
                 suite == "substreams" &&
-                    println(io, "# the streams are substreams 1 to ", opts.streams, " of stream 1")
+                    println(io, "# the streams are substreams ", opts.skip + 1, " to ",
+                            opts.skip + opts.streams, " of stream 1")
+                # Only when there is something to say, so that a run without
+                # --skip writes the header it always wrote.
+                opts.skip > 0 && println(io, skip_line(suite, opts.skip))
                 # A replay of a bit-level battery has to consume the same number
                 # of bits, so the run records it where replay.jl can read it.
                 opts.battery in BIT_BATTERIES &&
@@ -406,13 +473,14 @@ function main(args)
             end
         end
         open(index, "a") do io
-            println(io, join((now(), opts.battery, suite, name, round(elapsed, digits = 1),
-                              log, VERSION, Sys.CPU_NAME, PROV.commit, PROV.dirty,
-                              PROV.version,
-                              shaped(suite) ? opts.streams : "",
-                              shaped(suite) ? opts.values : "",
-                              opts.battery in BIT_BATTERIES ? @sprintf("%.0f", opts.bits) : "",
-                              length(stats), length(bad), length(failed), extreme), '\t'))
+            row = (now(), opts.battery, suite, name, round(elapsed, digits = 1),
+                   log, VERSION, Sys.CPU_NAME, PROV.commit, PROV.dirty,
+                   PROV.version,
+                   shaped(suite) ? opts.streams : "",
+                   shaped(suite) ? opts.values : "",
+                   opts.battery in BIT_BATTERIES ? @sprintf("%.0f", opts.bits) : "",
+                   length(stats), length(bad), length(failed), extreme)
+            println(io, join(with_skip ? (row..., opts.skip) : row, '\t'))
         end
 
         @printf("    done in %.1f s -- %d statistics, ", elapsed, length(stats))

@@ -667,6 +667,27 @@ With `--jobs` given, `--skip-calibration` starts the sweep without first running
 one job alone to measure it — at BigCrush, hours during which every other core
 waits.
 
+**Reproducing a campaign, and replicating it.** The seeds are fixed, so the same
+command on another machine gives the same p-values: a check that the results do
+not depend on the machine, not new evidence. `--skip=<n>` runs the same matrix
+on other streams. Every job starts past the first *n* streams: stream *n* + 1
+for `single` and `bits`, streams *n* + 1 to *n* + `streams` for `interleaved`,
+and substreams *n* + 1 to *n* + `streams` of stream 1 for `substreams`.
+Advancing a stream is a jump-ahead, not a draw, so any *n* costs nothing. With
+*n* past every stream an earlier campaign and its replays drew from, the
+campaign is an independent replication of it:
+
+```bash
+./scripts/run-campaign.sh run --battery=bigcrush --skip=4096 --out=$HOME/bigcrush-replication
+```
+
+The skip is part of a job's identity. Its run directory ends in `-skip<n>`,
+both `summary.tsv` files record it in a last column, `skip`, and the log header
+says which streams were skipped. A replay reads that line and starts past the
+last stream the run drew from. A results directory started before the option
+existed has no `skip` column; it still resumes without one, but refuses a
+campaign with a skip.
+
 **The `bits` leg does not run `--battery`.** Crush and BigCrush examine the 30
 most significant bits of a `U(0,1)` output, so over an integer stream they are
 the wrong instrument — running one there was what the campaign did for want of

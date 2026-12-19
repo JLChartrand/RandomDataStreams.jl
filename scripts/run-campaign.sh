@@ -32,9 +32,10 @@
 # matrix leaves out; --shapes=<s>x<v>[,<s>x<v>] runs the interleaved and
 # substreams suites in each of those shapes -- s streams, v values from each in
 # turn -- instead of the default 64x1; --generator=<name>[,<name>] keeps some of
-# the generators. All three are recorded next to the results,
-# so that `status`, `stop` and the watchdog run against the same matrix without
-# being told again.
+# the generators. --skip=<n> runs that matrix past the first n streams, for an
+# independent replication of an earlier campaign (see campaign.jl). All four
+# are recorded next to the results, so that `status`, `stop` and the watchdog
+# run against the same matrix without being told again.
 #
 #   --skip-calibration    with --jobs=N, start without first running one job
 #                         alone to measure it. For BigCrush that one job takes
@@ -85,6 +86,7 @@ BITS_OPT=""                 # "--bits=N" when BITS is set, empty otherwise
 SUITE=""                    # suites to run; campaign.jl's default (all) applies when empty
 SHAPES=""                   # interleaved shapes; campaign.jl's default (64x1) applies when empty
 GENERATOR=""                # generators to run; campaign.jl's default (all) applies when empty
+SKIP=""                     # streams to skip first; campaign.jl's default (0) applies when empty
 MATRIX_OPT=""               # the three above as campaign.jl options, recorded in $OUT/matrix
 SKIP_CALIBRATION=0
 OUT=""
@@ -149,6 +151,7 @@ parse_args() {
             --suite=*)        SUITE="${a#*=}" ;;
             --shapes=*)       SHAPES="${a#*=}" ;;
             --generator=*)    GENERATOR="${a#*=}" ;;
+            --skip=*)         SKIP="${a#*=}" ;;
             --allow-dirty)    ALLOW_DIRTY=1 ;;
             --supervisor=*)   SUPERVISOR="${a#*=}" ;;
             --watchdog)       WATCHDOG=1 ;;
@@ -169,6 +172,10 @@ parse_args() {
     if [ -n "$SUITE" ]; then MATRIX_OPT="--suite=$SUITE"; fi
     if [ -n "$SHAPES" ]; then MATRIX_OPT="${MATRIX_OPT:+$MATRIX_OPT }--shapes=$SHAPES"; fi
     if [ -n "$GENERATOR" ]; then MATRIX_OPT="${MATRIX_OPT:+$MATRIX_OPT }--generator=$GENERATOR"; fi
+    if [ -n "$SKIP" ]; then
+        case "$SKIP" in *[!0-9]*) die "--skip takes a number of streams: $SKIP" ;; esac
+        MATRIX_OPT="${MATRIX_OPT:+$MATRIX_OPT }--skip=$SKIP"
+    fi
     resolve_matrix
 
     case "$SUPERVISOR" in

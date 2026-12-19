@@ -6,6 +6,18 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **`--skip=<n>` runs a TestU01 campaign on other streams.** `campaign.jl`,
+  `validate.jl` and `run-campaign.sh` take it. Every job starts past the first
+  *n* streams, or past the first *n* substreams of stream 1 for the substreams
+  suite. That gives an independent replication of a campaign, where the fixed
+  seeds alone can only reproduce it. A job's skip is part of its identity: its
+  run directory ends in `-skip<n>`, a new last column of both `summary.tsv`
+  files records it, and so does the log header. `replay.jl` reads the line and
+  starts past the run's last stream. `--skip=0`, the default, draws the same
+  streams as before.
+
 ## [0.4.1]
 
 The package itself does not change. The TestU01 harness corrects BigCrush's

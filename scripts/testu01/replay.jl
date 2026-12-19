@@ -12,7 +12,9 @@
 # A bit-level battery (alphabit, rabbit) also needs the number of bits the
 # original run consumed: --log reads it from the log's header, otherwise pass
 # --bits. So does the interleaved suite's shape, its streams and values: a
-# suspect is replayed in the shape it arose in, never in the default one.
+# suspect is replayed in the shape it arose in, never in the default one. And
+# so does a run made with validate.jl's --skip: --log reads it, and the replay
+# starts past the last stream that run drew from, not past the first ones.
 #
 # Why this exists. A summary report lists every p-value outside
 # [0.001, 0.999], which is `gofw_Suspectp` and nothing more than a printing
@@ -162,6 +164,22 @@ function log_shape(log::AbstractString)
 end
 
 """
+    log_skip(log) -> Int
+
+The streams a run skipped before it started (`--skip`), from the line validate.jl
+writes into the header of its log, or 0 for a run that skipped none -- every run
+before the option existed, whose header has no such line.
+"""
+function log_skip(log::AbstractString)
+    for line in eachline(log)
+        startswith(line, "#") || break
+        m = match(r"^#\s*(?:sub)?streams (?:of stream 1 )?skipped before building the generator:\s*([0-9]+)\s*$", line)
+        m === nothing || return parse(Int, m[1])
+    end
+    return 0
+end
+
+"""
     header(log) -> (battery, suite, generator)
 
 validate.jl writes `# <battery> / <suite> / <generator>` as the first line of
@@ -183,27 +201,14 @@ The generator the original run used, advanced past `skip` streams first, so
 that nothing it produces was seen by the run being replayed. For the
 substreams suite it is `skip` substreams of the same stream instead: the
 replay asks the same question of other substreams of that key, not of
-another key.
+another key. This is validate.jl's `build` with `--skip`, which a campaign
+uses for the same purpose.
 """
-function build_disjoint(suite::String, name::String, streams::Int, values::Int, skip::Int)
-    suite == "substreams" &&
-        return TU01.Gen(_interleaved(substreams_of(make_rng(name), streams; skip = skip), values), name)
-    g = stream_gen(name)
-    for _ in 1:skip
-        next_stream!(g)
-    end
-    if suite == "single"
-        return TU01.Gen(_single_stream(next_stream!(g)), name)
-    elseif suite == "bits"
-        return TU01.bitgen(_bit_stream(next_stream!(g)), name)
-    elseif suite == "interleaved"
-        return TU01.Gen(_interleaved([next_stream!(g) for _ in 1:streams], values), name)
-    end
-    error("unknown suite: $suite")
-end
+build_disjoint(suite::String, name::String, streams::Int, values::Int, skip::Int) =
+    build(suite, name, (streams = streams, values = values, skip = skip))
 
 function parse_args(args)
-    opts = (log = "", battery = "", suite = "", generator = "", tests = Int[],
+    opts = (log = "", battery = "", suite = "", generator = "", tests = Int[], from = 0,
             reps = 3, skip = nothing, streams = nothing, values = nothing, bits = 0.0,
             out = "", list = false)
     for a in args
@@ -253,6 +258,7 @@ function parse_args(args)
         end
         isempty(opts.out)       && (opts = merge(opts, (out = dirname(opts.log),)))
         opts.bits == 0          && (opts = merge(opts, (bits = log_bits(opts.log),)))
+        opts = merge(opts, (from = log_skip(opts.log),))
         shape = shaped(opts.suite) ? log_shape(opts.log) : nothing
         if shape !== nothing
             opts.streams === nothing && (opts = merge(opts, (streams = shape[1],)))
@@ -260,12 +266,14 @@ function parse_args(args)
         end
     end
     opts = merge(opts, (streams = something(opts.streams, 64), values = something(opts.values, 1)))
-    # The run drew from streams 1..streams (1 outside the interleaved suite;
-    # substreams 1..streams of stream 1 in the substreams suite), and the replay
-    # draws from skip+1 onwards: fewer skipped than used would repeat some of
-    # the run's output, which is what a replay exists to avoid.
-    used = shaped(opts.suite) ? opts.streams : 1
-    opts = merge(opts, (skip = something(opts.skip, max(DEFAULT_SKIP, used)),))
+    # The run drew from streams from+1..from+streams (from+1 alone outside the
+    # shaped suites; substreams of stream 1 in the substreams suite), `from`
+    # being the --skip it was run with, and the replay draws from skip+1
+    # onwards: fewer skipped than the run's last stream would repeat some of its
+    # output, which is what a replay exists to avoid.
+    drawn = shaped(opts.suite) ? opts.streams : 1
+    used = opts.from + drawn
+    opts = merge(opts, (skip = something(opts.skip, opts.from + max(DEFAULT_SKIP, drawn)),))
 
     isempty(opts.battery) && error("--battery is required (or --log, which carries it)")
     known_battery(opts.battery) || error("unknown battery: $(opts.battery)")
@@ -273,8 +281,8 @@ function parse_args(args)
     isempty(opts.generator) && error("--generator is required (or --log)")
     isempty(opts.out) && (opts = merge(opts, (out = "testu01-results",)))
     opts.reps >= 1 || error("--reps must be at least 1")
-    opts.skip >= used || error("--skip must be at least $used, the streams the run drew " *
-                               "from: the point is disjoint output")
+    opts.skip >= used || error("--skip must be at least $used, past the last stream the run " *
+                               "drew from: the point is disjoint output")
     if opts.battery in BIT_BATTERIES && opts.bits <= 0
         error("$(opts.battery) consumes a fixed number of bits, and a replay has to " *
               "consume the same number as the run it replicates. Pass --bits, or " *
@@ -360,8 +368,7 @@ function main(args)
             println(io, "# ", provenance_line(PROV))
             println(io, "# started ", now())
             println(io, "# REPLAY of tests ", join(opts.tests, ", "), ", ", opts.reps, " time(s) each")
-            println(io, opts.suite == "substreams" ? "# substreams of stream 1 skipped" :
-                        "# streams skipped", " before building the generator: ", opts.skip)
+            println(io, skip_line(opts.suite, opts.skip))
             opts.battery in BIT_BATTERIES && @printf(io, "# bits = %.0f\n", opts.bits)
             isempty(opts.log) || println(io, "# source log: ", opts.log)
             shaped(opts.suite) &&
