@@ -53,7 +53,7 @@ function _manifest_current(scriptdir::AbstractString, root::AbstractString)
     try
         parsed = TOML.parsefile(manifest)
         # Julia 1.6 manifests are flat; 1.7 and later nest everything under
-        # "deps". Accept both, since the package supports 1.6.
+        # "deps". Accept both: a checkout may still hold an old Manifest.
         entries = get(parsed, "deps", parsed)
         entry = get(entries, "RandomDataStreams", nothing)
         entry === nothing && return false
