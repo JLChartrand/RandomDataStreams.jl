@@ -112,9 +112,9 @@ Match the surrounding code. Beyond that:
 - Comments explain *why*, not *what*. A constant that looks arbitrary should
   say where it comes from — a paper, a section, an equation.
 - Hot paths must not allocate. Check with `@allocated` before submitting.
-- The package supports Julia ≥ 1.6, which CI enforces. Avoid syntax added
-  later; a backslash-newline continuation inside a string literal, for
-  instance, is a syntax error there and not on current Julia.
+- The package supports Julia ≥ 1.10, the long-term support release, which CI
+  enforces. Avoid syntax and functions added later; CI catches them, but only
+  after the push.
 - Public functions get docstrings. `docs/make.jl` runs with
   `checkdocs = :exports`, so an exported symbol without one fails the build.
 
@@ -126,7 +126,7 @@ Match the surrounding code. Beyond that:
 4. Update `CHANGELOG.md`.
 5. Open a pull request describing what changes for a user, not only what
    changed in the code. CI runs the suite on Linux, macOS and Windows, on
-   Julia 1.6 and current, and builds the documentation.
+   Julia 1.10 and current, and builds the documentation.
 
 ## Code of conduct
 

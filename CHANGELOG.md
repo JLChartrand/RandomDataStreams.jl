@@ -6,6 +6,14 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- **Julia 1.10, the long-term support release, is the minimum.** It was 1.9,
+  which has not been maintained since 1.10 came out in December 2023. Its
+  Linux binaries no longer start on current GitHub runners: their glibc refuses
+  to load Julia 1.9.4's `libopenlibm`, which asks for an executable stack. CI
+  could no longer test the declared minimum. Julia 1.9 users keep v0.4.1.
+
 ### Added
 
 - **`--skip=<n>` runs a TestU01 campaign on other streams.** `campaign.jl`,
