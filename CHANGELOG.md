@@ -25,6 +25,15 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   files records it, and so does the log header. `replay.jl` reads the line and
   starts past the run's last stream. `--skip=0`, the default, draws the same
   streams as before.
+- **`calibrate.jl --battery=crush|rabbit` calibrates more collision tests.**
+  Until now it replicated BigCrush's CollisionOver tests alone. It now also
+  replicates Crush's CollisionOver tests (3 to 10), and Rabbit's test 1,
+  `smultin_MultinomialBitsOver`. That test counts collisions among
+  overlapping 38-bit words and may be miscalibrated in the same way. Rabbit
+  runs on 2^30 bits, as the campaigns did. A package generator goes through
+  the same bit path as their Rabbit runs, and replaying a Rabbit run's stream
+  gives back its count exactly. The BigCrush path is unchanged: it reproduces
+  the October calibration's counts and p-values.
 
 ## [0.4.1]
 
