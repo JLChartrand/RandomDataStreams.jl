@@ -187,21 +187,22 @@ streams of eight values each to 1024 streams of one; and on interleaved
 substreams for the four counter-based generators and MRG32k3a, in the same four
 shapes. With Alphabit and Rabbit over $2^{30}$ bits on the integer paths, that
 is 17,769 statistics. None fell outside $[10^{-10}, 1 - 10^{-10}]$, the usual
-threshold for a clear failure. Thirty-four fell outside $[0.001, 0.999]$ once
+threshold for a clear failure. Thirty-two fell outside $[0.001, 0.999]$ once
 the flaw below is corrected (forty without the correction), against about 35.5
 expected by chance. None persisted when replayed on output disjoint from the
 original. The package documentation gives, for each campaign, the commit it ran
 at, the commands that reproduce it, and the results of every run.
 
-<!-- measured at 405fe65; correction fixed before computing, applied to the campaigns above -->
-The campaigns also exposed a flaw in BigCrush itself. Its CollisionOver tests
+<!-- measured at 405fe65 (BigCrush) and c3fd287 (Crush, Rabbit); each correction fixed before computing, applied to the campaigns above -->
+The campaigns also exposed a flaw in TestU01 itself. Its CollisionOver tests
 on small alphabets compare a count of collisions among overlapping tuples with
 a Poisson law, but such collisions come in clumps: on TestU01's own AES, with no
 Julia code involved, the variance at alphabet size 4 is 1.76 times the Poisson
 value (95% interval [1.50, 2.10]), and the two tests concerned flag a perfect
-generator about 1.7% of the time rather than 0.2%. A compound Poisson law with
-clumps of geometric length brings these p-values back to uniform
-(Kolmogorov–Smirnov $p = 0.76$, against 0.019).
+generator about 1.7% of the time rather than 0.2%. Rabbit's overlapping bit
+strings are the extreme case, at 2.78 times (predicted: 3). A compound Poisson
+law with clumps of geometric length brings these p-values back to uniform
+(Kolmogorov–Smirnov $p = 0.76$ and 0.86, against 0.019 and $2 \times 10^{-7}$).
 
 # AI usage disclosure
 
