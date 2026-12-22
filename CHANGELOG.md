@@ -8,6 +8,24 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **Crush's CollisionOver and Rabbit's MultinomialBitsOver are corrected.**
+  The harness now corrects these statistics as it already corrected
+  BigCrush's CollisionOver: Crush's tests 3 to 10, and Rabbit's test 1.
+  - It classifies them on a Pólya–Aeppli p-value of parameter 1/d, and keeps
+    TestU01's beside it in `pvalues.tsv`.
+  - Both tests count collisions among overlapping tuples, which come in clumps.
+    Rabbit's run over 38-bit words sliding one bit at a time, so their
+    variance is three times the Poisson one TestU01 assumes. For a perfect
+    generator, Rabbit's test 1 fell outside [0.001, 0.999] about 7% of the
+    time.
+  - A calibration fixed in advance, on TestU01's AES, measured 2.78 against a
+    predicted 3 for Rabbit, and 1.667 against 5/3 for Crush at d = 4. A
+    reanalysis, also fixed in advance, applied the correction to the archived
+    runs. Seven suspects drop out, five of them Rabbit's, and none is added.
+  - `TU01.bitsover_p` and `TU01.bitsover_mean` are new, and `TU01.COLLISIONOVER`
+    lists Crush and Rabbit. `validate.jl` now refuses `--quiet` for `crush` and
+    `rabbit`, as it did for `bigcrush`.
+
 - **Julia 1.10, the long-term support release, is the minimum.** It was 1.9,
   which has not been maintained since 1.10 came out in December 2023. Its
   Linux binaries no longer start on current GitHub runners: their glibc refuses

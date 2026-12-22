@@ -162,7 +162,7 @@ julia scripts/testu01/validate.jl --battery=bigcrush --suite=single
 | `--bits` | output consumed by `alphabit` and `rabbit` | 2³⁰ |
 | `--out` | directory for logs | `testu01-results` |
 | `--list` | print the plan and exit | |
-| `--quiet` | summary only, no per-test reports; refused for `bigcrush` | |
+| `--quiet` | summary only, no per-test reports; refused for `bigcrush`, `crush` and `rabbit` | |
 
 Each run writes three things. TestU01's own report goes to its own log:
 per-test reports are on by default, because they are the canonical artefact to
@@ -176,11 +176,12 @@ the question "did anything happen" is answered without opening a log.
 taken from `bbattery_pVal[]` rather than from the printed report, which shows
 p-values in TestU01's own formatting (`eps`, `1 -  3.0e-9`). Classifying
 against 10⁻¹⁰ is not something to do on text. A last column, `corrected`, is
-filled for BigCrush's ten CollisionOver statistics alone: it is the p-value
-their class is decided on, and `p` keeps TestU01's (see [CollisionOver on small
+filled for the collision statistics alone: the CollisionOver of BigCrush and
+Crush, and Rabbit's MultinomialBitsOver. It is the p-value their class is
+decided on, and `p` keeps TestU01's (see [CollisionOver on small
 alphabets](#CollisionOver-on-small-alphabets)). The counts in `summary.tsv`
-follow the classes. The correction reads its counts from BigCrush's per-test
-reports, which is why `bigcrush` refuses `--quiet`.
+follow the classes. The correction reads its counts from the per-test reports,
+which is why these three batteries refuse `--quiet`.
 
 Run it under `nohup` or `tmux`:
 
@@ -265,16 +266,18 @@ the work the method requires.
 its log, with every statistic it produced — not only the ones a battery would
 single out, since what settles a suspect is the spread of the replications, and
 the guide is explicit that reporting the p-values "provides more information"
-than a verdict. The console prints the same list. A replay of a BigCrush
-CollisionOver test is classified on its corrected p-value, which goes in the
-same `corrected` column as in `pvalues.tsv`.
+than a verdict. The console prints the same list. A replay of a corrected
+collision test is classified on its corrected p-value, which goes in the same
+`corrected` column as in `pvalues.tsv`.
 
-**A CollisionOver test the correction clears is not replayed.** The summary
-report lists the CollisionOver tests on TestU01's p-values. The replay computes
-the corrected p-value of each one from the count in the log, and drops a test
-whose corrected p-value lies in [0.001, 0.999], saying so. It can start from
-TestU01's list because the correction never makes a class more severe: at
-every count from 0 to 3000, the corrected class is TestU01's or a milder one.
+**A collision test the correction clears is not replayed.** The summary report
+lists the collision tests on TestU01's p-values. The replay computes the
+corrected p-value of each one from the count in the log, and drops a test whose
+corrected p-value lies in [0.001, 0.999], saying so. It can start from
+TestU01's list because the correction never makes a class more severe. The
+package's tests check this at every count from 0 to 3000 for BigCrush, 0 to
+1500 for Crush and 3000 to 8000 for Rabbit: the corrected class is TestU01's
+or a milder one.
 
 **The number beside a suspect is the test, not the statistic.** A battery
 reports more statistics than it has tests (144 against 96 for Crush), and
@@ -332,8 +335,10 @@ with Crush; [the BigCrush sweep](#BigCrush-over-the-whole-matrix) followed.
 
 Of 4320 statistics, **none came within five orders of magnitude of 10⁻¹⁰** —
 the most extreme lay 4.3 × 10⁻⁵ from 1 — and ten lines were singled out,
-against ≈8.6 expected from chance. All ten were replayed three times on
-disjoint streams; not one replication left [0.001, 0.999]:
+against ≈8.6 expected from chance, and nine once [Crush's CollisionOver is
+corrected](#Crush-and-Rabbit): the first line below, CollisionOver at d = 4,
+moves to 0.9989. All ten were replayed three times on disjoint streams; not one
+replication left [0.001, 0.999]:
 
 | generator | suite | test | original | replay 1 | replay 2 | replay 3 |
 |---|---|---|---|---|---|---|
@@ -372,8 +377,9 @@ after a calibration run of 2.6 hours.
 Of 6409 statistics, **none was a failure outright**: the most extreme lay
 2.8 × 10⁻⁶ from 1 (`PCG64DXSM`, Rabbit, MultinomialBitsOver), four orders of
 magnitude short of 10⁻¹⁰. Eleven lines were singled out, against ≈12.8 expected
-from chance, and nine once [CollisionOver is
-corrected](#CollisionOver-on-small-alphabets). All eleven were replayed three
+from chance, and seven once the [collision tests are
+corrected](#CollisionOver-on-small-alphabets). Four drop out: two CollisionOver,
+and Rabbit's two MultinomialBitsOver, which move to 0.9957 and 0.019. All eleven were replayed three
 times on streams 1025 and up, and
 **none of the 33 replications left [0.001, 0.999]**:
 
@@ -594,7 +600,10 @@ Applied to the campaigns of this page, with TestU01's counts beside:
 | BigCrush, `interleaved`, three more shapes | 8160 | 18 | 17 | 16.3 |
 | BigCrush, `substreams` | 3200 | 11 | 8 | 6.4 |
 | **all 105 BigCrush runs** | 16 800 | 37 | **31** | 33.6 |
-| with Alphabit and Rabbit | 17 769 | 40 | **34** | 35.5 |
+| with Alphabit and Rabbit | 17 769 | 40 | **32** | 35.5 |
+
+The last line counts Rabbit's correction too, [below](#Crush-and-Rabbit): 34
+with BigCrush's alone.
 
 Six suspects drop out. Five are CollisionOver, t = 21:
 - `Xoshiro512pp`, `single`;
@@ -632,6 +641,62 @@ count, and it classifies the statistic on the corrected p-value, which it
 writes beside TestU01's in `pvalues.tsv`. If the log does not account for the
 statistics, the run keeps TestU01's classes and warns, rather than losing a
 battery that has already run. The p-values are in `pvalues.tsv` either way.
+
+#### Crush and Rabbit
+
+The same clumping is in two more tests:
+- Crush's tests 3 to 10, also CollisionOver, with N = 10, n = 10⁷ and
+  d^t = 2⁴⁰ on alphabets from 2²⁰ down to 4;
+- Rabbit's test 1, `smultin_MultinomialBitsOver`, which counts collisions among
+  overlapping 38-bit words sliding one bit at a time. That is an alphabet of
+  d = 2, the worst case: the predicted variance is three times the Poisson one.
+
+Across the Rabbit runs, that test had given five p-values outside
+[0.001, 0.999] in 34, on unrelated generators and on both sides, against 0.07
+expected. Every one of them scattered on replay.
+
+**The calibration.** It was fixed in advance, with a correction adopted only if
+three things held:
+- the variance exceeds Poisson's;
+- its 95% interval contains the predicted factor;
+- the corrected p-values pass a Kolmogorov–Smirnov test.
+
+It ran at commit `c3fd287`, with `calibrate.jl --battery=crush|rabbit`.
+
+| test | generator | d | replications | R | 95% interval | predicted |
+|---|---|---|---|---|---|---|
+| Rabbit, test 1 | TestU01's AES | 2 | 360 | 2.78 | [2.42, 3.24] | 3 |
+| Rabbit, test 1 | Philox4x32-10 | 2 | 72 | 3.04 | [2.25, 4.36] | 3 |
+| Crush, tests 9 and 10 | TestU01's AES | 4 | 280 | 1.667 | [1.42, 1.98] | 1.667 |
+| Crush, tests 9 and 10 | Philox4x32-10 | 4 | 72 | 1.53 | [1.13, 2.20] | 1.667 |
+| Crush, tests 7 and 8 | TestU01's AES | 32 | 280 | 1.20 | [1.02, 1.43] | 1.065 |
+| Crush, tests 3 and 4 | TestU01's AES | 2²⁰ | 80 | 0.93 | [0.70, 1.30] | 1 |
+
+Both corrections were adopted. The Crush prediction was made before any Crush
+count had been looked at, and the estimate lands on it. Corrected, AES's
+p-values pass Kolmogorov–Smirnov:
+- p = 0.86 for Rabbit, against 1.7 × 10⁻⁷ uncorrected;
+- p = 0.84 for Crush at d = 4, and 0.37 at d = 32.
+
+**The correction** is the one above, with q = 1/d. For Rabbit, TestU01's mean
+takes m = n − 31 for the n bits; this was recovered from the archived runs,
+like BigCrush's form. A second protocol, again fixed before any corrected
+p-value was computed, applied it to the archived Crush and Rabbit runs. It
+covers the open-interval Crush campaign, the October Rabbit runs, and their
+replication on fresh streams. The first Crush campaign's logs were not kept,
+and it is not reanalysed.
+
+| runs | statistics | outside [0.001, 0.999], TestU01 | corrected | expected |
+|---|---|---|---|---|
+| Crush, open interval | 4320 | 10 | **9** | 8.6 |
+| Rabbit, with the BigCrush sweep | 680 | 2 | **0** | 1.4 |
+| Crush and Rabbit, replication | 5000 | 14 | **10** | 10.0 |
+
+Seven suspects drop out and none is added:
+- all five MultinomialBitsOver;
+- two CollisionOver at d = 4.
+
+The harness applies both corrections from now on, as it does BigCrush's.
 
 ## Long campaigns: running for days without a session
 
