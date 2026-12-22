@@ -34,9 +34,9 @@
 # rather than from the printed report, so the p-values are the doubles the
 # library computed and can be classified without parsing anything; and one line
 # in `summary.tsv` recording the run, its cost and how many statistics it
-# singled out. BigCrush's ten CollisionOver statistics are classified on a
-# corrected p-value, which `pvalues.tsv` carries beside TestU01's (see
-# `TU01.correct`).
+# singled out. The CollisionOver statistics of BigCrush and Crush, and Rabbit's
+# MultinomialBitsOver, are classified on a corrected p-value, which
+# `pvalues.tsv` carries beside TestU01's (see `TU01.correct`).
 #
 # Skipping. The seeds are fixed, so running a suite again reproduces its
 # p-values exactly -- which is what makes a campaign reproducible, and also why
@@ -237,7 +237,7 @@ function corrected(battery::AbstractString, stats, log::AbstractString)
     try
         return TU01.correct(Symbol(battery), stats, log)
     catch err
-        @warn "CollisionOver left uncorrected: classified on TestU01's p-values" exception = err
+        @warn "collision tests left uncorrected: classified on TestU01's p-values" exception = err
         return collect(stats)
     end
 end
@@ -336,7 +336,7 @@ function parse_args(args)
         error("unknown battery: $(opts.battery) (have $(join(sort(collect(keys(BATTERIES))), ", ")))")
     opts.bits > 0 || error("--bits must be positive")
     opts.quiet && haskey(TU01.COLLISIONOVER, Symbol(opts.battery)) &&
-        error("--quiet drops the per-test reports, and with them the CollisionOver counts " *
+        error("--quiet drops the per-test reports, and with them the collision counts " *
               "that $(opts.battery)'s statistics are corrected from")
     return opts
 end
@@ -492,7 +492,7 @@ function main(args)
             println("none singled out")
         end
         bad_testu01 == length(bad) ||
-            @printf("    (%d on TestU01's own p-values, before CollisionOver is corrected)\n", bad_testu01)
+            @printf("    (%d on TestU01's own p-values, before the collision tests are corrected)\n", bad_testu01)
     end
 
     println("\nSummary index: ", index)
@@ -504,7 +504,7 @@ function main(args)
     println("numbers replay.jl needs are in the log's closing summary; the p-values")
     println("themselves are in pvalues.tsv, exactly as the library computed them.")
     haskey(TU01.COLLISIONOVER, Symbol(opts.battery)) && println(
-        "The CollisionOver statistics are classified on their corrected p-values,\n" *
+        "The collision statistics are classified on their corrected p-values,\n" *
         "in its last column; the log's summary lists them on TestU01's.")
 end
 

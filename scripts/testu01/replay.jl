@@ -45,8 +45,9 @@
 # has tests (144 against 96 for Crush): several statistics can carry the same
 # number, and five lines reading "10 RandomWalk1 ..." are one test, not five.
 #
-# BigCrush's CollisionOver tests are judged on a corrected p-value (see
-# `TU01.correct`), and the summary report lists them on TestU01's. A test it
+# The CollisionOver tests of BigCrush and Crush, and Rabbit's
+# MultinomialBitsOver, are judged on a corrected p-value (see `TU01.correct`),
+# and the summary report lists them on TestU01's. A test it
 # lists that the correction clears is not a suspect, and is not replayed; a
 # replay of one that stays is classified on its own corrected p-value.
 

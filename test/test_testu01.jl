@@ -77,6 +77,26 @@ end
         @test TU01.collisionover_p(count, 30, 20_000_000, d, t) ≈ corrected atol = 1e-12
     end
 
+    # Crush's CollisionOver and Rabbit's MultinomialBitsOver, pinned the same
+    # way to the reanalysis of the archived Crush and Rabbit runs
+    # (wsc/correction-rabbit-crush/reanalyze.py, papers repository, 03a2e51):
+    # the seven suspects it cleared, and two at d = 1024 and 32.
+    for (count, d, t, testu01, corrected) in [
+            (373, 4, 20, 0.9999565668930541, 0.9989068275982168),       # PCG64, single
+            (523, 4, 20, 0.0009335576599934717, 0.008232588361485558),  # Threefry4x32-20, single
+            (506, 32, 8, 0.009502662680893151, 0.011549947463131314),   # PCG64, interleaved
+            (510, 1024, 4, 0.0057651008291626565, 0.0058067838383550185)] # Xoshiro512pp, interleaved
+        @test TU01.collisionover_p(count, 10, 10_000_000, d, t; q = 0) ≈ testu01 atol = 1e-9
+        @test TU01.collisionover_p(count, 10, 10_000_000, d, t) ≈ corrected atol = 1e-12
+    end
+    for (count, testu01, corrected) in [
+            (5063, 0.9999972174884532, 0.9957345522462532),       # PCG64DXSM
+            (5662, 0.00014863034709572086, 0.018512876170263308),  # Xoshiro256p
+            (5723, 4.636708809109153e-6, 0.005344138286136289)]    # Xoshiro256ss
+        @test TU01.bitsover_p(count, 30, 9_942_048, 38; q = 0) ≈ testu01 atol = 1e-8
+        @test TU01.bitsover_p(count, 30, 9_942_048, 38) ≈ corrected atol = 1e-12
+    end
+
     # The correction never makes a class more severe, at any count a run can
     # plausibly give. replay.jl relies on it: it starts from the tests TestU01
     # singled out and drops the ones the correction clears, which can only be
@@ -86,6 +106,14 @@ end
              for c in 0:3000
              if severity[TU01.classify(TU01.collisionover_p(c, 30, 20_000_000, d, t))] >
                 severity[TU01.classify(TU01.collisionover_p(c, 30, 20_000_000, d, t; q = 0))]]
+    @test isempty(worse)
+    worse = [(d, c) for (d, t) in ((2^20, 2), (1024, 4), (32, 8), (4, 20)) for c in 0:1500
+             if severity[TU01.classify(TU01.collisionover_p(c, 10, 10_000_000, d, t))] >
+                severity[TU01.classify(TU01.collisionover_p(c, 10, 10_000_000, d, t; q = 0))]]
+    @test isempty(worse)
+    worse = [c for c in 3000:8000
+             if severity[TU01.classify(TU01.bitsover_p(c, 30, 9_942_048, 38))] >
+                severity[TU01.classify(TU01.bitsover_p(c, 30, 9_942_048, 38; q = 0))]]
     @test isempty(worse)
 end
 
@@ -138,8 +166,10 @@ end
     @test fixed[2].corrected ≈ 0.994996584218327 atol = 1e-12
     @test TU01.classify(stats[1]) === :suspect && TU01.classify(fixed[1]) === :pass
     @test isempty(TU01.suspects(fixed)) && length(TU01.suspects(stats)) == 2
-    # Crush is not corrected, and a statistic of another test is left alone.
-    @test TU01.correct(:crush, stats, log) == stats
+    # Blocks that are not the battery's are refused (BigCrush's N and n are not
+    # Crush's), and a statistic of another test is left alone.
+    @test_throws ErrorException TU01.correct(:crush, stats, log)
+    @test TU01.correct(:smallcrush, stats, log) == stats
     other = [TU01.Statistic(0, "SerialOver, r = 0", 0.5); stats]
     @test TU01.correct(:bigcrush, other, log)[1] === other[1]
     # A log that does not account for the statistics is refused, not guessed at.
@@ -149,6 +179,60 @@ end
     write(quiet, permut)
     @test_throws ErrorException TU01.correct(:bigcrush, stats, quiet)
     rm(log); rm(quiet)
+end
+
+@testset "MultinomialBitsOver in Rabbit: the count, from the log" begin
+    # Rabbit's test 1 as TestU01 prints it, after a dense MultinomialBitsOver of
+    # the kind Alphabit runs, which prints no collision test and must be skipped.
+    dense = """
+        smultin_MultinomialBitsOver test:
+        -----------------------------------------------
+           N =  2,  n = 536870912,  r =  0,   s = 32,   L =    8,
+               Sparse =  FALSE
+
+        -----------------------------------------------
+        Test Results for Delta =  -1.0000
+
+        Kolmogorov-Smirnov+ statistic = D+    :    0.55
+
+        """
+    sparse = """
+        smultin_MultinomialBitsOver test:
+        -----------------------------------------------
+           N = 30,  n = 9942048,  r =  0,   s = 32,   L =   38,
+               Sparse =   TRUE
+
+               Number of bits = n = 9942048
+               Number of cells = 2^L =       274877906944
+               EColl = n^2 / (2k) =  179.7967678
+               Hashing =   TRUE
+
+               Collision test
+               CollisionOver:   density = n / k =  1 /   27648.02
+               Expected number of collisions = Mu =     179.79
+
+        -----------------------------------------------
+        Results of CollisionOver test:
+
+        POISSON approximation                 :
+        Expected number of collisions = N*Mu  :     5393.80
+        Observed number of collisions         :     5723
+        p-value of test                       :  4.6e-6    *****
+
+        """
+    log = tempname()
+    write(log, dense * sparse)
+    @test TU01.collision_counts(log) == [(N = 30, n = 9_942_048, r = 0, d = 2, t = 38, count = 5723)]
+    @test TU01.corrected_tests(:rabbit, log) == Dict(1 => TU01.bitsover_p(5723, 30, 9_942_048, 38))
+    stats = [TU01.Statistic(0, "MultinomialBitsOver", 4.636708809109153e-6),
+             TU01.Statistic(1, "ClosePairsBitMatch, t = 2", 0.5)]
+    fixed = TU01.correct(:rabbit, stats, log)
+    @test fixed[1].corrected ≈ 0.005344138286136289 atol = 1e-12
+    @test fixed[2] === stats[2]
+    @test TU01.classify(stats[1]) === :suspect && TU01.classify(fixed[1]) === :pass
+    # a p-value the count does not give back is refused
+    @test_throws ErrorException TU01.correct(:rabbit, [TU01.Statistic(0, "MultinomialBitsOver", 0.5)], log)
+    rm(log)
 end
 
 @testset "TestU01 SmallCrush Validation" begin

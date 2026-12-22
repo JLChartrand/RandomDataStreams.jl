@@ -370,23 +370,28 @@ failures(stats::AbstractVector{Statistic}) = filter(s -> classify(s) === :fail, 
 
 # CollisionOver on small alphabets ---------------------------------------------
 #
-# BigCrush's tests 3 to 12 are CollisionOver: n overlapping t-tuples over an
-# alphabet of d letters, so k = d^t cells, the collisions counted in each of N
-# replications and their sum compared with a Poisson law. On a small alphabet
-# that law is wrong for every generator. If tuples i and j collide, tuples i + 1
+# BigCrush's tests 3 to 12 and Crush's tests 3 to 10 are CollisionOver: n
+# overlapping t-tuples over an alphabet of d letters, so k = d^t cells, the
+# collisions counted in each of N replications and their sum compared with a
+# Poisson law. Rabbit's test 1, MultinomialBitsOver, does the same with
+# overlapping words of L bits, which slide one bit at a time: an alphabet of
+# d = 2 letters, t = L. On a small alphabet that law is wrong for every
+# generator. If tuples i and j collide, tuples i + 1
 # and j + 1 collide too with probability 1/d, so collisions come in clumps, and
 # the count's variance is (1 + 1/d)/(1 − 1/d) times its mean rather than equal
 # to it. At d = 4 that is 5/3, which TestU01's own AES confirmed (1.76, 95%
 # interval [1.50, 2.10]); a perfect generator is singled out by each of tests 11
-# and 12 about 1.7% of the time rather than 0.2%. docs/src/validation.md has the
-# calibration.
+# and 12 about 1.7% of the time rather than 0.2%. At d = 2 it is 3: Rabbit's
+# test 1 singles out about 7% of runs. docs/src/validation.md has the
+# calibrations.
 #
 # The correction replaces the law and nothing else. It keeps TestU01's mean and
 # its rule for turning a count into a p-value, and compares the count with a
 # Pólya–Aeppli law of that mean: a Poisson number of clumps, each of 1 + G
 # collisions, P(G = g) = (1 − 1/d) d^(−g). It was fixed before any corrected
 # p-value was computed (wsc/correction-collisionover/PROTOCOL.md in the papers
-# repository), and the decision rule now classifies these ten statistics on it.
+# repository, for BigCrush; wsc/correction-rabbit-crush/PROTOCOL.md for Crush
+# and Rabbit), and the decision rule now classifies these statistics on it.
 #
 # The count is not among the globals -- `bbattery_pVal[]` holds the p-value
 # alone -- so it is read from the battery's log, where TestU01 prints it as an
@@ -397,19 +402,28 @@ failures(stats::AbstractVector{Statistic}) = filter(s -> classify(s) === :fail, 
 """
     COLLISIONOVER
 
-The batteries whose CollisionOver statistics are corrected, with what their
-tests share -- N replications of n tuples, in k = d^t cells -- and each test by
-its number, with the bits it drops (r) and its tuple size (t). BigCrush alone:
-the calibration measured its tests, and Crush's, which have other parameters,
-were not part of it.
+The batteries whose collision tests are corrected, with what their tests share
+-- N replications of n tuples, in k = d^t cells -- and each test by its number,
+with the bits it drops (r) and its tuple size (t). `bits` marks Rabbit's
+MultinomialBitsOver, whose tuples are L-bit words (d = 2, t = L) and whose
+mean TestU01 takes differently ([`bitsover_mean`](@ref)). Each battery's tests
+were calibrated before they were corrected: BigCrush's in October 2026,
+Crush's and Rabbit's in December.
 """
 const COLLISIONOVER = Dict(
-    :bigcrush => (N = 30, n = 20_000_000, k = 2^42,
+    :bigcrush => (N = 30, n = 20_000_000, k = 2^42, bits = false,
                   tests = [3 => (r = 0, t = 2),   4 => (r = 9, t = 2),
                            5 => (r = 0, t = 3),   6 => (r = 16, t = 3),
                            7 => (r = 0, t = 7),   8 => (r = 24, t = 7),
                            9 => (r = 0, t = 14), 10 => (r = 27, t = 14),
-                           11 => (r = 0, t = 21), 12 => (r = 28, t = 21)]))
+                           11 => (r = 0, t = 21), 12 => (r = 28, t = 21)]),
+    :crush => (N = 10, n = 10_000_000, k = 2^40, bits = false,
+               tests = [3 => (r = 0, t = 2),  4 => (r = 10, t = 2),
+                        5 => (r = 0, t = 4),  6 => (r = 20, t = 4),
+                        7 => (r = 0, t = 8),  8 => (r = 25, t = 8),
+                        9 => (r = 0, t = 20), 10 => (r = 28, t = 20)]),
+    :rabbit => (N = 30, n = 9_942_048, k = 2^38, bits = true,   # 2^30 bits
+                tests = [1 => (r = 0, t = 38)]))
 
 """
     collisionover_mean(N, n, k, t) -> Float64
@@ -419,9 +433,21 @@ for m = n − t + 1 overlapping tuples in k cells. The log prints it rounded
 (1364.24 for BigCrush); this form was recovered from the archived campaigns, and
 reproduces every CollisionOver p-value they hold to within 3 × 10⁻¹¹.
 """
-function collisionover_mean(N::Integer, n::Integer, k::Integer, t::Integer)
-    m, kf = Float64(n - t + 1), Float64(k)
-    return N * (m^2 / (2kf) - m^3 / (6kf^2))
+collisionover_mean(N::Integer, n::Integer, k::Integer, t::Integer) = _collision_mean(N, n - t + 1, k)
+
+"""
+    bitsover_mean(N, n, k) -> Float64
+
+The mean TestU01 gives MultinomialBitsOver's sum of N counts, for n bits in
+k = 2^L cells: the same form with m = n − 31. Recovered from the archived
+Rabbit runs (5393.80 at Rabbit's parameters, which the log prints), it
+reproduces their p-values to within 4 × 10⁻⁹.
+"""
+bitsover_mean(N::Integer, n::Integer, k::Integer) = _collision_mean(N, n - 31, k)
+
+function _collision_mean(N::Integer, m::Integer, k::Integer)
+    mf, kf = Float64(m), Float64(k)
+    return N * (mf^2 / (2kf) - mf^3 / (6kf^2))
 end
 
 """
@@ -480,7 +506,28 @@ function collisionover_p(count::Integer, N::Integer, n::Integer, d::Integer, t::
     return pdisc(polya_aeppli_tails(count, mean, q)...)
 end
 
+"""
+    bitsover_p(count, N, n, L; q = 1/2) -> Float64
+
+The p-value of `count` collisions, summed over N MultinomialBitsOver
+replications of n bits in overlapping L-bit words: corrected at the default,
+and TestU01's own at `q = 0`.
+"""
+function bitsover_p(count::Integer, N::Integer, n::Integer, L::Integer; q::Real = 1 / 2)
+    mean = bitsover_mean(N, n, big(2)^L)
+    return pdisc(polya_aeppli_tails(count, mean, q)...)
+end
+
+# a block of `battery`'s, at TestU01's law (q = 0) or corrected
+_block_p(shared, b; q::Real = 1 / b.d) =
+    shared.bits ? bitsover_p(b.count, b.N, b.n, b.t; q = q) :
+                  collisionover_p(b.count, b.N, b.n, b.d, b.t; q = q)
+_stat_name(shared, t) = shared.bits ? "MultinomialBitsOver" : "CollisionOver, t = $t"
+_is_corrected(shared, name) =
+    shared.bits ? name == "MultinomialBitsOver" : occursin(r"^CollisionOver, t = \d+$", name)
+
 const _PARAMS = r"N =\s*(\d+),\s*n =\s*(\d+),\s*r =\s*(\d+),\s*d =\s*(\d+),\s*t =\s*(\d+),"
+const _BIT_PARAMS = r"N =\s*(\d+),\s*n =\s*(\d+),\s*r =\s*(\d+),\s*s =\s*32,\s*L =\s*(\d+),"
 const _OBSERVED = r"Observed number of collisions\s*:\s*(\d+)"
 
 """
@@ -490,16 +537,22 @@ Every CollisionOver of a TestU01 log, in the order the battery ran them, as
 `(N, n, r, d, t, count)`: the parameters from the line that opens the test, the
 count from "Observed number of collisions" under "Results of CollisionOver
 test". Other tests print collision counts of their own, and that heading keeps
-them out. A battery run with [`verbose!`](@ref)`(false)` prints neither, and
-gives an empty list.
+them out. A sparse MultinomialBitsOver prints the same heading after a line of
+`s` and `L` instead of `d` and `t`; it is recorded with d = 2 and t = L. A
+battery run with [`verbose!`](@ref)`(false)` prints neither, and gives an empty
+list.
 """
 function collision_counts(log::AbstractString)
     out = NamedTuple{(:N, :n, :r, :d, :t, :count),NTuple{6,Int}}[]
     params, inresult = nothing, false
     for line in eachline(log)
         m = match(_PARAMS, line)
+        bm = m === nothing ? match(_BIT_PARAMS, line) : nothing
         if m !== nothing
             params, inresult = parse.(Int, m.captures), false
+        elseif bm !== nothing
+            N, n, r, L = parse.(Int, bm.captures)
+            params, inresult = [N, n, r, 2, L], false
         elseif startswith(line, "Results of CollisionOver test")
             inresult = true
         elseif inresult && params !== nothing && (m = match(_OBSERVED, line)) !== nothing
@@ -514,8 +567,9 @@ end
 """
     correct(battery, stats, log) -> Vector{Statistic}
 
-`stats` with the CollisionOver statistics of `battery` corrected, from the
-counts in `log`, the battery's own report. A battery not in
+`stats` with the collision statistics of `battery` corrected -- its
+CollisionOver, or Rabbit's MultinomialBitsOver -- from the counts in `log`,
+the battery's own report. A battery not in
 [`COLLISIONOVER`](@ref), or a run without CollisionOver statistics, comes back
 unchanged. Works on a repeat battery as on the full one: the statistics and the
 blocks of the log are paired in the order they ran.
@@ -528,24 +582,26 @@ to lose the run should keep `stats` as they are and say so.
 function correct(battery::Symbol, stats::AbstractVector{Statistic}, log::AbstractString)
     shared = get(COLLISIONOVER, battery, nothing)
     shared === nothing && return collect(stats)
-    at = findall(s -> occursin(r"^CollisionOver, t = \d+$", s.name), stats)
+    at = findall(s -> _is_corrected(shared, s.name), stats)
     isempty(at) && return collect(stats)
     blocks = collision_counts(log)
     length(blocks) == length(at) ||
-        error("$log has $(length(blocks)) CollisionOver results for $(length(at)) statistics" *
+        error("$log has $(length(blocks)) collision results for $(length(at)) statistics" *
               (isempty(blocks) ? "; a quiet battery does not print the counts" : ""))
     out = collect(stats)
     for (i, b) in zip(at, blocks)
         s = stats[i]
-        s.name == "CollisionOver, t = $(b.t)" && (b.N, b.n) == (shared.N, shared.n) &&
+        s.name == _stat_name(shared, b.t) && (b.N, b.n) == (shared.N, shared.n) &&
             big(b.d)^b.t == shared.k ||
             error("statistic $(s.index) ($(s.name)) is paired with a block of $log " *
                   "with N = $(b.N), n = $(b.n), d = $(b.d), t = $(b.t)")
-        testu01 = collisionover_p(b.count, b.N, b.n, b.d, b.t; q = 0)
-        abs(testu01 - s.p) <= 1e-9 ||
+        # 1e-8: what separates a block from its neighbours by orders of magnitude,
+        # and leaves room for MultinomialBitsOver's mean, recovered to 4e-9
+        testu01 = _block_p(shared, b; q = 0)
+        abs(testu01 - s.p) <= 1e-8 ||
             error("statistic $(s.index) ($(s.name)): $(b.count) collisions give " *
                   "p = $testu01 under TestU01's law, and TestU01 returned $(s.p)")
-        out[i] = Statistic(s.index, s.name, s.p, collisionover_p(b.count, b.N, b.n, b.d, b.t))
+        out[i] = Statistic(s.index, s.name, s.p, _block_p(shared, b))
     end
     return out
 end
@@ -553,7 +609,7 @@ end
 """
     corrected_tests(battery, log) -> Dict{Int,Float64}
 
-The corrected p-value of each CollisionOver test in a battery's log, by the
+The corrected p-value of each collision test in a battery's log, by the
 test number its closing summary prints -- which is what a replay asks for, and
 which [`correct`](@ref) does not see, since a statistic carries an index
 instead. A test is recognised by its r and t rather than by its place in the
@@ -567,8 +623,7 @@ function corrected_tests(battery::Symbol, log::AbstractString)
     for (test, at) in shared.tests
         i = findfirst(b -> (b.N, b.n, b.r, b.t) == (shared.N, shared.n, at.r, at.t), blocks)
         i === nothing && continue
-        b = blocks[i]
-        out[test] = collisionover_p(b.count, b.N, b.n, b.d, b.t)
+        out[test] = _block_p(shared, blocks[i])
     end
     return out
 end
