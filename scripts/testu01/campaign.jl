@@ -23,7 +23,8 @@
 #   --shapes=<s>x<v>[,<s>x<v>]            interleaved and substreams shapes: s
 #                                         streams, v values from each in turn
 #                                         (default 64x1)
-#   --generator=<name>[,<name>]|all       default all
+#   --generator=<name>[,<name>]|all       default all, the package's own;
+#                                         XORWOW (cuRAND's) by name only
 #   --skip=<n>                            start every job past the first n
 #                                         streams (substreams for the
 #                                         substreams suite); default 0. See
@@ -108,12 +109,13 @@ end
 "The streams and values of a shape, as validate.jl's options take them."
 shape_parts(h) = split(h, 'x')
 
-# The generator list is `validate.jl`'s, read from it rather than duplicated, so
-# that adding a generator there adds it to the campaign.
-function generator_names()
+# The generator lists are `validate.jl`'s, read from it rather than duplicated,
+# so that adding a generator there adds it to the campaign. `GENERATOR_STREAMS`
+# is the package's own, what `all` means; `EXTERNAL_STREAMS` are run by name.
+function generator_names(table = "GENERATOR_STREAMS")
     src = read(VALIDATE, String)
-    block = match(r"const GENERATOR_STREAMS = Pair\{String,Any\}\[(.*?)\n\]"s, src)
-    block === nothing && error("cannot find the generator list in $VALIDATE")
+    block = match(Regex("const " * table * raw"\s*=\s*Pair\{String,Any\}\[(.*?)\n\]", "s"), src)
+    block === nothing && error("cannot find the generator list $table in $VALIDATE")
     return [m.captures[1] for m in eachmatch(r"\"([^\"]+)\"\s*=>", block.captures[1])]
 end
 
@@ -169,8 +171,8 @@ shapes_for(suite, opts) = suite in SHAPED_SUITES ? opts["shapes"] : [""]
 
 # `all`, or a comma-separated list checked against what exists: a misspelt name
 # must stop the campaign before it starts, not fail one job hours into it.
-function selection(value, known, what)
-    value == "all" && return known
+function selection(value, known, what; all = known)
+    value == "all" && return all
     picked = String.(split(value, ','))
     for x in picked
         x in known || error("unknown $what: $x (one of $(join(known, ", ")))")
@@ -179,7 +181,8 @@ function selection(value, known, what)
 end
 
 function matrix(opts)
-    names  = selection(opts["generator"], generator_names(), "generator")
+    names  = selection(opts["generator"], vcat(generator_names(), generator_names("EXTERNAL_STREAMS")),
+                       "generator"; all = generator_names())
     suites = opts["suite"] == "all" ? ALL_SUITES : selection(opts["suite"], SUITES, "suite")
     k = opts["skip"]
     return [(b, s, g, h, k) for s in suites for h in shapes_for(s, opts)
