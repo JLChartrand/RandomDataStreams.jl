@@ -1,9 +1,10 @@
 #!/usr/bin/env julia
 #
-# Calibrate a battery's CollisionOver tests against generators that are not in
+# Calibrate a battery's collision tests against generators that are not in
 # question: replicate tests 3 to 12 of BigCrush -- smarsa_CollisionOver, ten
-# parameter sets -- many times, and record for every replication the number of
-# collisions TestU01 counted and the p-value it gave.
+# parameter sets -- or, with --battery, those of Crush or Rabbit, many times,
+# and record for every replication the number of collisions TestU01 counted
+# and the p-value it gave.
 #
 #     julia scripts/testu01/calibrate.jl --generator=aes --job=3 \
 #           --tests=3:2,4:2,9:6,10:6,11:6,12:6 --out=<dir>
@@ -11,6 +12,17 @@
 #           --tests=11:14,12:14 --out=<dir>
 #     julia scripts/testu01/calibrate.jl --generator=ulec-mrg32k3a --tests=11:1 --out=<dir>
 #     julia scripts/testu01/calibrate.jl --generator=MRG32k3a --stream=1 --tests=11:1 --out=<dir>
+#     julia scripts/testu01/calibrate.jl --battery=crush --generator=aes --job=55 \
+#           --tests=9:7,10:7 --out=<dir>
+#     julia scripts/testu01/calibrate.jl --battery=rabbit --generator=aes --job=40 \
+#           --tests=1:24 --out=<dir>
+#
+# --battery is bigcrush (the default), crush or rabbit. Crush's CollisionOver
+# are its tests 3 to 10: N = 10, n = 1e7, d^t = 2^40, d from 2^20 down to 4.
+# Rabbit's test 1, smultin_MultinomialBitsOver, counts collisions among
+# overlapping L = 38 bit words, which slide one bit at a time: the same clumps,
+# with an alphabet of d = 2. It runs on 2^30 bits, as the campaigns did, and a
+# package generator goes through the same bit path as their Rabbit runs.
 #
 # Why. Across the BigCrush campaigns of October 2026, CollisionOver with
 # t = 21 gave far more small p-values than chance allows, on generators of
@@ -40,13 +52,24 @@
 
 include("validate.jl")       # the generator table, TU01, provenance (PROV)
 
-# BigCrush's CollisionOver tests, by test number: (r, d, t), with N = 30 and
-# n = 2e7 for all of them, as BigCrush's own log prints them.
-const COLLISION_TESTS = Dict(3 => (0, 2097152, 2), 4 => (9, 2097152, 2),
-                             5 => (0, 16384, 3), 6 => (16, 16384, 3),
-                             7 => (0, 64, 7), 8 => (24, 64, 7),
-                             9 => (0, 8, 14), 10 => (27, 8, 14),
-                             11 => (0, 4, 21), 12 => (28, 4, 21))
+# Each battery's calibrated tests, by test number: (r, d, t), with the N and n
+# all of them share, as the battery's own log prints them. Rabbit's test 1
+# prints s = 32 and L = 38 for its bit words; it is recorded as d = 2, t = L.
+const BATTERIES = Dict(
+    "bigcrush" => (N = 30, n = 20_000_000, test = "collisionover",
+                   tests = Dict(3 => (0, 2097152, 2), 4 => (9, 2097152, 2),
+                                5 => (0, 16384, 3), 6 => (16, 16384, 3),
+                                7 => (0, 64, 7), 8 => (24, 64, 7),
+                                9 => (0, 8, 14), 10 => (27, 8, 14),
+                                11 => (0, 4, 21), 12 => (28, 4, 21))),
+    "crush" => (N = 10, n = 10_000_000, test = "collisionover",
+                tests = Dict(3 => (0, 1048576, 2), 4 => (10, 1048576, 2),
+                             5 => (0, 1024, 4), 6 => (20, 1024, 4),
+                             7 => (0, 32, 8), 8 => (25, 32, 8),
+                             9 => (0, 4, 20), 10 => (28, 4, 20))),
+    "rabbit" => (N = 30, n = 9_942_048, test = "multinomialbitsover",
+                 tests = Dict(1 => (0, 2, 38))))
+const RABBIT_BITS = 2^30                      # what the campaigns' Rabbit runs used
 const FIRST_STREAM = 4097
 
 function parse_calibration_args(args)
@@ -61,13 +84,15 @@ function parse_calibration_args(args)
             opts = merge(opts, (job = parse(Int, v),))
         elseif k == "stream"
             opts = merge(opts, (stream = parse(Int, v),))
+        elseif k == "battery"
+            haskey(BATTERIES, v) || error("--battery is one of $(join(sort(collect(keys(BATTERIES))), ", ")), not $v")
+            opts = merge(opts, (battery = v,))
         elseif k == "out"
             opts = merge(opts, (out = v,))
         elseif k == "tests"
             spec = Pair{Int,Int}[]
             for item in split(v, ',')
                 t, r = parse.(Int, split(item, ':'))
-                haskey(COLLISION_TESTS, t) || error("test $t is not one of BigCrush's CollisionOver tests (3 to 12)")
                 r >= 1 || error("test $t: at least one replication")
                 push!(spec, t => r)
             end
@@ -80,6 +105,11 @@ function parse_calibration_args(args)
     isempty(opts.tests) && error("--tests is required, as test:replications[,...]")
     isempty(opts.out) && error("--out is required")
     opts.job >= 0 || error("--job must be non-negative")
+    calibrated = BATTERIES[opts.battery].tests
+    for (t, _) in opts.tests
+        haskey(calibrated, t) ||
+            error("test $t is not one of $(opts.battery)'s calibrated tests ($(join(sort(collect(keys(calibrated))), ", ")))")
+    end
     return opts
 end
 
@@ -100,20 +130,31 @@ function calibration_gen(opts)
     for _ in 1:(s - 1)
         next_stream!(sg)
     end
+    opts.battery == "rabbit" &&
+        return TU01.bitgen(_bit_stream(next_stream!(sg)), g), "package $g, stream $s, through the Julia callback for bits"
     return TU01.Gen(_single_stream(next_stream!(sg)), g), "package $g, stream $s, through the Julia callback"
 end
 
-const PARAMS = r"N = 30,\s+n = 20000000,\s+r =\s*(\d+),\s+d =\s*(\d+),\s+t =\s*(\d+)"
+const PARAMS = r"N =\s*(\d+),\s+n =\s*(\d+),\s+r =\s*(\d+),\s+d =\s*(\d+),\s+t =\s*(\d+)"
+const BIT_PARAMS = r"N =\s*(\d+),\s+n =\s*(\d+),\s+r =\s*(\d+),\s+s =\s*32,\s+L =\s*(\d+)"
 const OBSERVED = r"Observed number of collisions\s*:\s*(\d+)"
 
-"(r, d, t, collisions) of every CollisionOver replication in a log, in order."
-function collision_counts(log)
+"""
+(r, d, t, collisions) of every replication of `battery`'s calibrated tests in
+a log, in order. A block whose N or n is not the battery's is an error: the
+battery was not run with the parameters this script knows.
+"""
+function collision_counts(log, battery = "bigcrush")
+    b = BATTERIES[battery]
     out = NTuple{4,Int}[]
     cur = nothing
     for line in eachline(log)
-        m = match(PARAMS, line)
+        m = match(battery == "rabbit" ? BIT_PARAMS : PARAMS, line)
         if m !== nothing
-            cur = parse.(Int, (m[1], m[2], m[3]))
+            N, n = parse.(Int, (m[1], m[2]))
+            (N, n) == (b.N, b.n) || error("$log: a block with N = $N, n = $n, not $battery's N = $(b.N), n = $(b.n)")
+            cur = battery == "rabbit" ? (parse(Int, m[3]), 2, parse(Int, m[4])) :
+                                        parse.(Int, (m[3], m[4], m[5]))
             continue
         end
         m = match(OBSERVED, line)
@@ -132,19 +173,20 @@ function calibrate(args)
     dir = joinpath(opts.out, tag)
     mkpath(dir)
     stamp = Dates.format(now(), "yyyymmdd-HHMMSS")
-    log = joinpath(dir, "$(opts.battery)-collisionover-$tag-$stamp.log")
+    test = BATTERIES[opts.battery].test
+    log = joinpath(dir, "$(opts.battery)-$test-$tag-$stamp.log")
     rep = zeros(Cint, TU01.NTESTS[Symbol(opts.battery)] + 1)
     for (t, r) in opts.tests
         rep[t + 1] = r                           # rep[i] in C is rep[i+1] here
     end
-    println("CollisionOver calibration -- ", what)
+    println(opts.battery, " ", test, " calibration -- ", what)
     println("tests ", join(("$t x $r" for (t, r) in opts.tests), ", "), "  ->  ", log)
     flush(stdout)
 
     stats = TU01.Statistic[]
     elapsed = TU01.withgen(gen) do g
         open(log, "w") do io
-            println(io, "# ", opts.battery, " / collisionover / ", opts.generator)
+            println(io, "# ", opts.battery, " / ", test, " / ", opts.generator)
             println(io, "# Julia ", VERSION, ", ", Sys.CPU_NAME, ", ", Sys.MACHINE)
             println(io, "# ", provenance_line(PROV))
             println(io, "# started ", now())
@@ -155,7 +197,9 @@ function calibrate(args)
                 try
                     TU01.line_buffer_stdout()
                     TU01.verbose!(true)
-                    stats = TU01.repeat_battery(Symbol(opts.battery), g, rep)
+                    stats = opts.battery == "rabbit" ?
+                        TU01.repeat_battery(:rabbit, g, rep; nb = RABBIT_BITS) :
+                        TU01.repeat_battery(Symbol(opts.battery), g, rep)
                 finally
                     TU01.flush_c_stdout()
                 end
@@ -163,18 +207,19 @@ function calibrate(args)
         end
     end
 
-    counts = collision_counts(log)
+    counts = collision_counts(log, opts.battery)
     length(counts) == length(stats) ||
         error("$(length(counts)) collision counts in the log for $(length(stats)) statistics")
-    # RepeatBigCrush runs the tests in increasing order, each its replications
+    # Repeat<Battery> runs the tests in increasing order, each its replications
     # in a row, so the counts follow the same order as `opts.tests` sorted.
     order = [t for (t, r) in sort(opts.tests) for _ in 1:r]
     open(joinpath(dir, "collisions.tsv"), "w") do io
         println(io, "generator\tjob\ttest\tr\td\tt\treplication\tcollisions\tp\tname\tcommit\tdirty")
         seen = Dict{Int,Int}()
         for (i, (t, (r, d, tt, c))) in enumerate(zip(order, counts))
-            (r, d, tt) == COLLISION_TESTS[t] ||
-                error("replication $i: the log shows (r, d, t) = ($r, $d, $tt), not test $t's $(COLLISION_TESTS[t])")
+            want = BATTERIES[opts.battery].tests[t]
+            (r, d, tt) == want ||
+                error("replication $i: the log shows (r, d, t) = ($r, $d, $tt), not test $t's $want")
             seen[t] = get(seen, t, 0) + 1
             println(io, join((opts.generator, opts.job, t, r, d, tt, seen[t], c, stats[i].p,
                               stats[i].name, PROV.commit, PROV.dirty), '\t'))
