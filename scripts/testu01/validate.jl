@@ -17,7 +17,8 @@
 #   --suite=single|interleaved|substreams|bits|all
 #                                         default single; `all` is single,
 #                                         interleaved and bits
-#   --generator=<name>|all                default all
+#   --generator=<name>|all                default all, the package's own;
+#                                         XORWOW (cuRAND's) by name only
 #   --streams=<n>                         streams of the interleaved and
 #                                         substreams suites (64)
 #   --values=<n>                          values per stream in turn (1)
@@ -58,6 +59,8 @@ using RandomDataStreams, Random, Printf, Dates
 # `test/`: `Pkg.test()` has to be self-contained, and a script may reach
 # anywhere in the checkout it belongs to.
 include(joinpath(@__DIR__, "..", "..", "test", "tu01.jl"))
+# cuRAND's XORWOW, for the same reason: the test suite checks it against cuRAND.
+include(joinpath(@__DIR__, "..", "..", "test", "xorwow.jl"))
 
 assert_checkout(RandomDataStreams, @__DIR__)
 
@@ -93,7 +96,19 @@ const GENERATOR_STREAMS = Pair{String,Any}[
     "PCG64DXSM"       => () -> PCG64DXSMGen(seed_words(2)),
 ]
 
+# Generators the package does not ship, tested the same way. They are run by
+# name and never by `all`, which keeps meaning the package's own, so that every
+# `--generator=all` already documented still runs what it ran.
+#
+# XORWOW is cuRAND's default generator, with cuRAND's streams: seeds 0, 1, 2,
+# ... for `single`, `bits` and `interleaved`, and the subsequences of seed 0 for
+# `substreams` (test/xorwow.jl).
+const EXTERNAL_STREAMS = Pair{String,Any}[
+    "XORWOW"          => XORWOWGen,
+]
+
 const GENERATORS = GENERATOR_STREAMS
+const ALL_STREAMS = vcat(GENERATOR_STREAMS, EXTERNAL_STREAMS)
 
 # Suites ----------------------------------------------------------------------
 #
@@ -140,7 +155,7 @@ _interleaved(streams::Vector, per::Int) =
     end
 
 stream_gen(name::String) =
-    GENERATOR_STREAMS[findfirst(p -> first(p) == name, GENERATOR_STREAMS)].second()
+    ALL_STREAMS[findfirst(p -> first(p) == name, ALL_STREAMS)].second()
 make_rng(name::String) = next_stream!(stream_gen(name))
 
 """
@@ -351,7 +366,7 @@ end
 function plan(opts)
     names = opts.generator == "all" ? first.(GENERATORS) : [opts.generator]
     for n in names
-        any(p -> first(p) == n, GENERATORS) || error("unknown generator: $n")
+        any(p -> first(p) == n, ALL_STREAMS) || error("unknown generator: $n")
     end
     # `all` predates the substreams suite and still means the three suites
     # every campaign before it ran; the fourth is asked for by name.

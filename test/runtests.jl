@@ -2,6 +2,8 @@ using RandomDataStreams
 using Test
 using Random
 
+include("xorwow.jl")      # cuRAND's XORWOW, which the TestU01 harness tests
+
 statewords(::Type{RandomDataStreams.LinRNG{N,S}}) where {N,S} = N
 
 @testset "RandomDataStreams.jl" begin
@@ -1645,6 +1647,59 @@ statewords(::Type{RandomDataStreams.LinRNG{N,S}}) where {N,S} = N
             advance_state!(g, Int64(0), Int64(offset))
             @test [z(g) for _ in 1:6] == want
         end
+    end
+
+
+    @testset "XORWOW reproduces cuRAND's XORWOW" begin
+        # Words cuRAND generated itself -- cuRAND 10.4.5 from CUDA 13.4, on an
+        # RTX A4000 -- not words computed here. Through the host API, seed 1234
+        # in the default ordering, where output n is step n ÷ 4096 of
+        # subsequence n mod 4096: (subsequence, step, word).
+        for (sub, step, want) in ((0, 0, 0x253d5e15), (1, 0, 0xd1f7605a), (4095, 0, 0xe5dcbada),
+                                  (0, 1, 0x6f558604), (5, 2, 0x36ce116c))
+            r = XORWOW(1234)
+            for _ in 1:sub
+                next_substream!(r)
+            end
+            for _ in 1:step
+                rand(r, UInt32)
+            end
+            @test rand(r, UInt32) == want
+            @test r.subsequence == sub
+        end
+        # Through the device API, curand_init(seed, subsequence, offset), at
+        # subsequences and offsets the host API does not reach, 2^64 - 1
+        # included: eight words from curand, and two doubles from
+        # curand_uniform_double on a second state initialised the same way.
+        device = ((0x0123456789abcdef, UInt64(1) << 40, UInt64(5),
+                   UInt32[0x81137a82, 0x6a0dad86, 0xff4c1dab, 0x87b598a7,
+                          0x5ea6e4ad, 0x42139e8a, 0xe26b2de6, 0xd38d1e3c],
+                   [0.41427097064645607, 0.5301150897002365]),
+                  (typemax(UInt64), typemax(UInt64), typemax(UInt64),
+                   UInt32[0x124068cb, 0x5ada1a8c, 0x74f9b2a4, 0x0191f6da,
+                          0x94bb5e94, 0x0bcf6de6, 0x7d13b677, 0xfa7df81e],
+                   [0.3548904727242869, 0.006133406842839195]),
+                  (UInt64(0), UInt64(4096), UInt64(1_000_003),
+                   UInt32[0x1f5be824, 0x21a96583, 0x35626b0a, 0xa576954e,
+                          0x53086b61, 0xd5f3656d, 0x9e247092, 0x14cc6489],
+                   [0.13149103379624144, 0.6463406619326133]))
+        for (seed, sub, offset, words, doubles) in device
+            r = XORWOW(seed, sub, offset)
+            @test [rand(r, UInt32) for _ in 1:8] == words
+            r = XORWOW(seed, sub, offset)
+            @test [rand(r, Float64) for _ in 1:2] == doubles
+        end
+        # Streams are seeds, each at subsequence 0, and a substream is the next
+        # subsequence of the same seed, wherever in its subsequence the
+        # generator stands.
+        g = XORWOWGen()
+        a, b = next_stream!(g), next_stream!(g)
+        @test (a.seed, b.seed) == (0, 1)
+        @test rand(a, UInt32) == rand(XORWOW(0), UInt32)
+        r = XORWOW(1234, 4094, 77)
+        next_substream!(r)
+        @test rand(r, UInt32) == rand(XORWOW(1234, 4095), UInt32)
+        @test all(0 < rand(r, Float64) < 1 for _ in 1:10_000)
     end
 
 

@@ -6,6 +6,18 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **The TestU01 harness tests cuRAND's XORWOW.** `--generator=XORWOW` runs
+  cuRAND's default generator through every suite. Its streams are cuRAND's:
+  seeds for `single`, `bits` and `interleaved`, and the subsequences of one
+  seed, 2⁶⁷ steps apart, for `substreams`.
+  - `test/xorwow.jl` reimplements it on the CPU. The test suite checks it
+    against words cuRAND produced through its host and device APIs.
+  - `--generator=all` still means the package's seventeen generators.
+    External generators run only by name, so every documented command runs
+    what it ran.
+
 ### Changed
 
 - **Crush's CollisionOver and Rabbit's MultinomialBitsOver are corrected.**

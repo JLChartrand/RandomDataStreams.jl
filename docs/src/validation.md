@@ -157,12 +157,38 @@ julia scripts/testu01/validate.jl --battery=bigcrush --suite=single
 |---|---|---|
 | `--battery` | `smallcrush`, `crush`, `bigcrush`, `alphabit`, `rabbit` | `smallcrush` |
 | `--suite` | `single`, `interleaved`, `bits`, `all` | `single` |
-| `--generator` | a generator name, or `all` | `all` |
+| `--generator` | a generator name, or `all` for the package's own | `all` |
 | `--streams`, `--values` | shape of the interleaved suite | 64, 1 |
 | `--bits` | output consumed by `alphabit` and `rabbit` | 2³⁰ |
 | `--out` | directory for logs | `testu01-results` |
 | `--list` | print the plan and exit | |
 | `--quiet` | summary only, no per-test reports; refused for `bigcrush`, `crush` and `rabbit` | |
+
+### A generator the package does not ship: cuRAND's XORWOW
+
+`--generator=XORWOW` runs cuRAND's default generator through the same suites. It
+is never part of `all`, which keeps meaning the package's seventeen, so every
+command on this page runs what it ran when its results were recorded.
+
+`test/xorwow.jl` reimplements it on the CPU, with cuRAND's streams:
+`curand_init(seed, subsequence, offset)` scrambles a 64-bit seed into the
+state, and each subsequence starts 2⁶⁷ steps further on. The test suite checks
+the reimplementation against words cuRAND produced itself, from its host API
+and from its device API, at subsequences and offsets up to 2⁶⁴ − 1, and
+against `curand_uniform_double` for the doubles. `rand(r, UInt32)` is `curand`,
+and `rand(r, Float64)` is `curand_uniform_double`.
+
+Its streams are cuRAND's two ways of giving each GPU thread a generator:
+
+- `single`, `bits` and `interleaved` take seeds 0, 1, 2, …, each at
+  subsequence 0. This is `curand_init(thread, 0, 0)`, cheaper to set up;
+  cuRAND's documentation says only that such sequences are "usually" not
+  correlated.
+- `substreams` takes subsequences 0, 1, 2, … of seed 0. This is
+  `curand_init(seed, thread, 0)`, the construction the documentation
+  recommends.
+
+`--skip` moves along the same axis: past seeds, or past subsequences of seed 0.
 
 Each run writes three things. TestU01's own report goes to its own log:
 per-test reports are on by default, because they are the canonical artefact to
