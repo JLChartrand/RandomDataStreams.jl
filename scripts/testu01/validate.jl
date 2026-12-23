@@ -62,6 +62,8 @@ using RandomDataStreams, Random, Printf, Dates
 include(joinpath(@__DIR__, "..", "..", "test", "tu01.jl"))
 # cuRAND's XORWOW, for the same reason: the test suite checks it against cuRAND.
 include(joinpath(@__DIR__, "..", "..", "test", "xorwow.jl"))
+# Julia's own task streams, likewise: checked there against real tasks.
+include(joinpath(@__DIR__, "..", "..", "test", "taskrng.jl"))
 
 assert_checkout(RandomDataStreams, @__DIR__)
 
@@ -110,10 +112,31 @@ const GENERATOR_STREAMS = Pair{String,Any}[
 # rounded to 24 bits. Philox4x32-10 is cuRAND's Philox4_32_10 bit for bit, its
 # first stream cuRAND's seed 0, so the pair separates what the conversion does
 # to any generator from what it lets through of XORWOW.
+#
+# JuliaTasks are the streams Julia itself gives its tasks (`TaskLocalRNG`), with
+# the derivation of Julia 1.10 or that of 1.11 and later (test/taskrng.jl), in
+# two orders: tasks spawned one after the other (`sisters`), or the leaves of a
+# divide-and-conquer (`tree`). Without a suffix the streams are the tasks of
+# root seed 0, for `single` and `interleaved`. With `-draw<i>`, stream k is the
+# i-th draw of every task of root seed k - 1, the points that vary the stream at
+# a fixed position, for `single`: a flaw confined to the start of each task is
+# invisible to `interleaved`, which keeps the same streams throughout.
 const EXTERNAL_STREAMS = Pair{String,Any}[
     "XORWOW"          => XORWOWGen,
     "XORWOW-uniform"  => () -> CurandUniformGen(XORWOWGen()),
     "Philox4x32-10-uniform" => () -> CurandUniformGen(PhiloxGen()),
+    "JuliaTasks-1.10-sisters"       => () -> JuliaTasksGen(110, :sisters),
+    "JuliaTasks-1.10-sisters-draw1" => () -> JuliaTaskDrawsGen(110, :sisters, 1),
+    "JuliaTasks-1.10-sisters-draw2" => () -> JuliaTaskDrawsGen(110, :sisters, 2),
+    "JuliaTasks-1.10-tree"          => () -> JuliaTasksGen(110, :tree),
+    "JuliaTasks-1.10-tree-draw1"    => () -> JuliaTaskDrawsGen(110, :tree, 1),
+    "JuliaTasks-1.10-tree-draw2"    => () -> JuliaTaskDrawsGen(110, :tree, 2),
+    "JuliaTasks-1.11-sisters"       => () -> JuliaTasksGen(111, :sisters),
+    "JuliaTasks-1.11-sisters-draw1" => () -> JuliaTaskDrawsGen(111, :sisters, 1),
+    "JuliaTasks-1.11-sisters-draw2" => () -> JuliaTaskDrawsGen(111, :sisters, 2),
+    "JuliaTasks-1.11-tree"          => () -> JuliaTasksGen(111, :tree),
+    "JuliaTasks-1.11-tree-draw1"    => () -> JuliaTaskDrawsGen(111, :tree, 1),
+    "JuliaTasks-1.11-tree-draw2"    => () -> JuliaTaskDrawsGen(111, :tree, 2),
 ]
 
 const GENERATORS = GENERATOR_STREAMS

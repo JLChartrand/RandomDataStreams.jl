@@ -21,6 +21,18 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   single-precision `curand_uniform` to TestU01. It is checked against floats
   cuRAND computed. The Philox variant is the control: the conversion keeps 24
   bits, which fails any generator on the tests that read further.
+- **The harness tests Julia's own task streams.** `--generator=JuliaTasks-…`
+  runs the generators Julia gives its tasks (`TaskLocalRNG`), with the
+  derivation of Julia 1.10 or that of 1.11 and later. Tasks come in two orders:
+  spawned by a loop, or the leaves of a divide-and-conquer.
+  - Without a suffix, the streams are the tasks themselves.
+  - With `-draw1` or `-draw2`, a stream is the first or the second draw of
+    every task of one root. This view is needed because 1.10's flaw is
+    confined to the first draw.
+  - `test/taskrng.jl` reimplements both derivations. The test suite checks
+    them against real tasks of the running Julia, and against draws real
+    tasks of 1.10.14 and 1.13.5 produced.
+  - A FAQ entry explains why the package's streams are not affected on 1.10.
 
 ### Changed
 
