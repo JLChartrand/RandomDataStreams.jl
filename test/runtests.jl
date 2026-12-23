@@ -1703,6 +1703,42 @@ statewords(::Type{RandomDataStreams.LinRNG{N,S}}) where {N,S} = N
     end
 
 
+    @testset "curand_uniform is cuRAND's" begin
+        # Floats cuRAND computed itself (device API, cuRAND 10.4.5 from CUDA
+        # 13.4, RTX A4000): `_curand_uniform` of given words, then
+        # curand_uniform from XORWOW and from Philox4_32_10 at
+        # curand_init(0x0123456789abcdef, 7, 5).
+        for (w, u) in ((0x00000000, 1.1641532f-10), (0x00000001, 3.4924597f-10),
+                       (0x00000080, 2.9918738f-8), (0x7fffffff, 0.5f0),
+                       (0xffffff7f, 0.99999994f0), (0xffffff80, 1.0f0), (0xffffffff, 1.0f0))
+            @test curand_uniform(w) === u
+        end
+        seed = 0x0123456789abcdef
+        r = CurandUniform(XORWOW(seed, 7, 5))
+        @test [Float32(rand(r, Float64)) for _ in 1:4] == Float32[0.9701737, 0.77711403, 0.20941807, 0.6133404]
+        p = PhiloxRNG((seed % UInt32, (seed >> 32) % UInt32))
+        for _ in 1:7
+            next_substream!(p)
+        end
+        for _ in 1:5
+            rand(p, UInt32)
+        end
+        @test [curand_uniform(rand(p, UInt32)) for _ in 1:4] == Float32[0.12062756, 0.24522218, 0.77179813, 0.41351703]
+        # 1.0 reaches TestU01 as 0.0, and nothing else changes
+        @test tu01_value(curand_uniform(0xffffff80)) === 0.0
+        @test tu01_value(curand_uniform(0xffffff7f)) === Float64(0.99999994f0)
+        @test tu01_value(curand_uniform(0x00000000)) === Float64(1.1641532f-10)
+        @test rand(CurandUniform(XORWOW(1234)), Float64) ===
+              tu01_value(curand_uniform(rand(XORWOW(1234), UInt32)))
+        # streams and substreams pass through
+        G = CurandUniformGen(XORWOWGen())
+        a, b = next_stream!(G), next_stream!(G)
+        @test (a.rng.seed, b.rng.seed) == (0, 1)
+        next_substream!(a)
+        @test a.rng.subsequence == 1
+    end
+
+
     @testset "stateless addressing matches the stream object" begin
         # A counter-based draw must be recomputable from (key, substream,
         # index) alone, with no stream object: that identity is what lets a

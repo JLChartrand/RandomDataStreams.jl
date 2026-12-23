@@ -190,6 +190,15 @@ Its streams are cuRAND's two ways of giving each GPU thread a generator:
 
 `--skip` moves along the same axis: past seeds, or past subsequences of seed 0.
 
+`--generator=XORWOW-uniform` hands TestU01 cuRAND's single-precision uniform,
+`curand_uniform`, instead: one word per value, rounded to a float's 24
+significant bits. The 8 lowest bits TestU01 reads are then zero for any
+generator, and every test that reads them fails. `Philox4x32-10-uniform`,
+cuRAND's Philox4_32_10 through the same conversion, is the control that tells
+those failures from XORWOW's own. `curand_uniform` returns 1.0 for the 128
+words from `0xffffff80`, and TestU01 is handed 0.0 instead, since 1.0 would
+index one past the last cell.
+
 Each run writes three things. TestU01's own report goes to its own log:
 per-test reports are on by default, because they are the canonical artefact to
 archive and because they make a long run observable — the log fills as tests
