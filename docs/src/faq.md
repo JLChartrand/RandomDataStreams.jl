@@ -89,6 +89,22 @@ concurrent calls hand out overlapping streams and nothing reports it. For
 separate processes the seeds have to travel instead; both patterns are in
 [Streams & Substreams](streams.md).
 
+## Is Julia's own `rand()` in tasks safe on Julia 1.10?
+
+Julia gives each task a generator derived from its parent's when the task is
+created. In Julia 1.10 that derivation is additive, and tasks created in a
+nested pattern are related: in February 2024 it was shown that for four tasks
+(a task, a task it creates, a task that one creates, a second task of the
+first), `r01 + r10 - r00 - r11` of their first draws takes a handful of
+values instead of being uniform. Julia 1.11 changed the derivation (PR
+#53408); 1.10, the long-term support release, did not receive the change.
+
+This package does not use the generator Julia gives tasks. A stream from
+`next_stream!`, handed to each task or replication as above, does not depend on
+which task draws from it, so the flaw cannot reach it, whatever the Julia
+version. The harness can test Julia's task streams themselves; see [Julia's
+own task streams](validation.md#Julia's-own-task-streams).
+
 ## Which generator should I pick?
 
 See [Generator Comparison](comparison.md). Short answer: `Xoshiro256pp` for

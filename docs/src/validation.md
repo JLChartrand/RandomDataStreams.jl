@@ -199,6 +199,40 @@ those failures from XORWOW's own. `curand_uniform` returns 1.0 for the 128
 words from `0xffffff80`, and TestU01 is handed 0.0 instead, since 1.0 would
 index one past the last cell.
 
+### Julia's own task streams
+
+`--generator=JuliaTasks-…` runs the streams Julia itself gives its tasks. Every
+task has its own xoshiro256++ state (`TaskLocalRNG`), derived from its parent's
+when the task is created, and that derivation is how a parallel Julia program
+that calls `rand()` without a generator of its own gets its streams. The
+package does not use it. Julia has had two derivations, and `1.10` or `1.11` in
+the name picks one:
+
+- `1.10`, from 1.10.0 to 1.10.14: the child's state is the parent's plus an
+  offset hashed from a counter. The four leaves of any two-level subtree of a
+  divide-and-conquer then satisfy `a + d = b + c`, and their first draws nearly
+  so.
+- `1.11`, from 1.11.0 to at least 1.13.5: a non-linear derivation, introduced
+  after that relation was reported (Julia PR #53408). 1.10 did not receive it.
+
+`test/taskrng.jl` reimplements both, with `Random.seed!` for the root. The test
+suite checks the reimplementation against real tasks of the Julia running it,
+and against draws real tasks of 1.10.14 and 1.13.5 produced, so both models
+are checked under any Julia. Floats and words are what `rand(Float64)` and
+`rand(UInt32)` give inside a task.
+
+`sisters` or `tree` picks the order of the tasks: spawned one after the other by
+a loop, or the leaves of a divide-and-conquer in which each task hands the left
+half to a new task and does the right half itself. Without a suffix, the
+streams are the tasks of root seed 0, for `single` and `interleaved`, and
+`--skip` skips tasks. With `-draw1` or `-draw2`, stream k is the first or the
+second draw of every task of root seed k − 1, one task after the other, for
+`single`, and `--skip` skips root seeds. This is the view that varies the
+stream at a fixed position (L'Ecuyer et al. 2021, Sec. 5). It is needed here
+because 1.10's flaw is confined to the first draw of each task, and
+`interleaved` keeps the same streams throughout: for 64 streams, the first
+draws are its first 64 values.
+
 Each run writes three things. TestU01's own report goes to its own log:
 per-test reports are on by default, because they are the canonical artefact to
 archive and because they make a long run observable — the log fills as tests

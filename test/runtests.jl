@@ -3,6 +3,7 @@ using Test
 using Random
 
 include("xorwow.jl")      # cuRAND's XORWOW, which the TestU01 harness tests
+include("taskrng.jl")     # Julia's own task streams, which it tests too
 
 statewords(::Type{RandomDataStreams.LinRNG{N,S}}) where {N,S} = N
 
@@ -1736,6 +1737,71 @@ statewords(::Type{RandomDataStreams.LinRNG{N,S}}) where {N,S} = N
         @test (a.rng.seed, b.rng.seed) == (0, 1)
         next_substream!(a)
         @test a.rng.subsequence == 1
+    end
+
+    @testset "Julia's task streams, as Julia makes them" begin
+        # Draws real tasks produced, the root task at Random.seed!(0): three
+        # tasks spawned one after the other, and the first four leaves of the
+        # divide-and-conquer, two draws each; Julia 1.10.14 (110) and 1.13.5
+        # (111). The model of the other version is checked here too.
+        pins = Dict(
+            (110, :sisters) => UInt64[0x062b1ed9dddd43af, 0xb59aa24c1fef531f, 0xb1bc31ee950d909a,
+                                      0x83e39f45606c7ca0, 0xe6feab008adc169a, 0xbf9600ad3a56f42e],
+            (110, :tree) => UInt64[0x1264231adeab363b, 0x72404a690b0ccea3, 0xcbb2ac993a1d135c,
+                                   0x75e948bd13a700e8, 0xa6ec2e0be299ce8d, 0x8bbcf70bddaa7984,
+                                   0x603ab78a3d8babad, 0xe455273d20f5570a],
+            (111, :sisters) => UInt64[0xe5a8ef2fd6d892d9, 0xa29d684711cf541f, 0xd5a4b46ddaf7e048,
+                                      0xff8a37575100dd6d, 0x6cd6b2dec436a8e7, 0xb61cb0548c771469],
+            (111, :tree) => UInt64[0x48eb2eb156a36852, 0x689c7858ea64a05f, 0x287c35236bc4f29f,
+                                   0x63425a1e71bb60c0, 0x8da7df94072adfbf, 0x300036a49a600cbb,
+                                   0xdeb9d9336b5b3336, 0x0ac0df1864982cd0])
+        for ((v, shape), want) in pins
+            @test model_tasks(v, shape, 0, length(want) ÷ 2, 2) == want
+        end
+        # The running Julia's own tasks, through more seeds and sizes. Julia
+        # has had two derivations, the second unchanged from 1.11 to 1.13.5.
+        if VERSION < v"1.14-"
+            for seed in (0, 1, 1024, 2048), (n, m) in ((1, 3), (40, 1), (9, 4))
+                @test real_sisters(seed, n, m) == model_tasks(RUNNING_SPLIT, :sisters, seed, n, m)
+                @test real_tree(seed, n, m) == model_tasks(RUNNING_SPLIT, :tree, seed, n, m)
+            end
+        end
+        # Seeding is the same in both: 1.10.14 and 1.13.5 give this digest of
+        # the root words of seeds 0 to 4095
+        @test reduce(+, [sum(task_root(s)) for s in 0:4095]) == 0xe025b770dc2dc3f6
+        # rand(Float64) and rand(UInt32) take the top bits of the 64-bit draw
+        a, b, c = fetch(schedule(Task() do
+            Random.seed!(77); a = rand(UInt64)
+            Random.seed!(77); b = rand(Float64)
+            Random.seed!(77); (a, b, rand(UInt32))
+        end))
+        @test b == _task_float(a)
+        @test c == _task_word(a)
+        # The task view hands out the tasks in order; the draw-i views are
+        # the i-th draws of the tasks, root seed after root seed
+        g = JuliaTasksGen(110, :tree)
+        @test [rand(next_stream!(g), UInt64) for _ in 1:4] == model_tasks(110, :tree, 0, 4, 1)
+        for v in (110, 111), shape in (:sisters, :tree), i in (1, 2)
+            g = JuliaTaskDrawsGen(v, shape, i)
+            for seed in 0:1
+                r = next_stream!(g)
+                @test [rand(r, UInt64) for _ in 1:5] == model_tasks(v, shape, seed, 5, i)[i:i:end]
+            end
+        end
+        @test_throws ArgumentError TaskOrder(112, :tree, 0)
+        @test_throws ArgumentError TaskOrder(110, :chain, 0)
+        @test_throws ArgumentError JuliaTaskDrawsGen(110, :tree, 0)
+        # The flaw the harness is to look for. The leaves of each two-level
+        # subtree come as (task's task, task, second task, root): their first
+        # draws give r01 + r10 - r00 - r11 few values under 1.10, and the
+        # second draws, or 1.11, as many as there are groups.
+        relation(v, i) = let r = next_stream!(JuliaTaskDrawsGen(v, :tree, i)),
+                             x = [rand(r, UInt64) for _ in 1:4000]
+            length(unique(x[4j+3] + x[4j+2] - x[4j+4] - x[4j+1] for j in 0:999))
+        end
+        @test relation(110, 1) <= 9
+        @test relation(110, 2) == 1000
+        @test relation(111, 1) == 1000
     end
 
 
