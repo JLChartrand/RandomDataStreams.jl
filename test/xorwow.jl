@@ -165,3 +165,44 @@ function next_stream!(g::XORWOWGen)
     g.next += 1
     return r
 end
+
+# curand_uniform ---------------------------------------------------------------
+#
+# cuRAND's single-precision uniform: one 32-bit word x, as
+# `x * CURAND_2POW32_INV + CURAND_2POW32_INV / 2.0f` in float (curand_kernel.h,
+# `_curand_uniform`). CURAND_2POW32_INV is 2^-32 exactly, so the product is exact
+# and fused or separate roundings give the same float: Float32(x), x rounded to
+# 24 significant bits, times 2^-32, plus 2^-33. It is the same function of the
+# word for every cuRAND generator, XORWOW and Philox4_32_10 alike.
+#
+# It returns 1.0f when x rounds to 2^32, for the 128 words x >= 0xffffff80, and
+# TestU01 must not be handed 1.0: `(long)(d * u)` is then d, one past the last
+# cell. 1.0 is handed over as 0.0, which is the same point on the circle and
+# leaves every other value, and every bit TestU01 reads of it, as it was.
+
+"cuRAND's `curand_uniform` of the word `x`: a Float32 in (0, 1]."
+curand_uniform(x::UInt32) = Float32(x) * Float32(2.0^-32) + Float32(2.0^-33)
+
+"""
+    CurandUniform(rng)
+
+`rng`'s 32-bit words through `curand_uniform`: `rand(r, Float64)` is the float
+widened, 1.0 excepted, which is 0.0 (see above). `rand(r, UInt32)` is the word.
+"""
+struct CurandUniform{R} <: AbstractRNG
+    rng::R
+end
+
+"`u` as TestU01 is handed it: widened, with 1.0 as 0.0 (see above)."
+tu01_value(u::Float32) = u == 1f0 ? 0.0 : Float64(u)
+
+@inline Random.rand(r::CurandUniform, ::Type{Float64}) =
+    tu01_value(curand_uniform(rand(r.rng, UInt32)))
+@inline Random.rand(r::CurandUniform, ::Type{UInt32}) = rand(r.rng, UInt32)
+next_substream!(r::CurandUniform) = (next_substream!(r.rng); r)
+
+"The streams of a stream generator, each through `curand_uniform`."
+struct CurandUniformGen{G}
+    gen::G
+end
+next_stream!(g::CurandUniformGen) = CurandUniform(next_stream!(g.gen))

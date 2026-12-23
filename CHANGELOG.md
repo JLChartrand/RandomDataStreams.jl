@@ -17,6 +17,10 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   - `--generator=all` still means the package's seventeen generators.
     External generators run only by name, so every documented command runs
     what it ran.
+- **`XORWOW-uniform` and `Philox4x32-10-uniform`** pass cuRAND's
+  single-precision `curand_uniform` to TestU01. It is checked against floats
+  cuRAND computed. The Philox variant is the control: the conversion keeps 24
+  bits, which fails any generator on the tests that read further.
 
 ### Changed
 

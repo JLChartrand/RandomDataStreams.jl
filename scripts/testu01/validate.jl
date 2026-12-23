@@ -18,7 +18,8 @@
 #                                         default single; `all` is single,
 #                                         interleaved and bits
 #   --generator=<name>|all                default all, the package's own;
-#                                         XORWOW (cuRAND's) by name only
+#                                         cuRAND's XORWOW, XORWOW-uniform
+#                                         and Philox4x32-10-uniform by name only
 #   --streams=<n>                         streams of the interleaved and
 #                                         substreams suites (64)
 #   --values=<n>                          values per stream in turn (1)
@@ -103,8 +104,16 @@ const GENERATOR_STREAMS = Pair{String,Any}[
 # XORWOW is cuRAND's default generator, with cuRAND's streams: seeds 0, 1, 2,
 # ... for `single`, `bits` and `interleaved`, and the subsequences of seed 0 for
 # `substreams` (test/xorwow.jl).
+#
+# The `-uniform` variants hand TestU01 cuRAND's single-precision uniform,
+# `curand_uniform`, instead of `curand_uniform_double`: one word per value,
+# rounded to 24 bits. Philox4x32-10 is cuRAND's Philox4_32_10 bit for bit, its
+# first stream cuRAND's seed 0, so the pair separates what the conversion does
+# to any generator from what it lets through of XORWOW.
 const EXTERNAL_STREAMS = Pair{String,Any}[
     "XORWOW"          => XORWOWGen,
+    "XORWOW-uniform"  => () -> CurandUniformGen(XORWOWGen()),
+    "Philox4x32-10-uniform" => () -> CurandUniformGen(PhiloxGen()),
 ]
 
 const GENERATORS = GENERATOR_STREAMS
