@@ -89,6 +89,11 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   there. `replay.jl` now counts the p-values a call would store and, past 200,
   stops before running anything and lists calls that fit. `repeat_battery`
   refuses such a `rep` too, which covers `calibrate.jl`.
+- **`replay.jl` names each replayed test once, in the order the battery runs
+  them.** A run's summary names a test once per statistic it singled out, so a
+  replay's log header, console and `replays.tsv` could list one test three
+  times, and in the order the tests were given rather than the one TestU01
+  runs them in. What is replayed does not change.
 
 ## [0.4.1]
 

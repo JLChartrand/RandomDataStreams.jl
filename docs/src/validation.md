@@ -192,7 +192,9 @@ Its streams are cuRAND's two ways of giving each GPU thread a generator:
 
 `--generator=XORWOW-uniform` hands TestU01 cuRAND's single-precision uniform,
 `curand_uniform`, instead: one word per value, rounded to a float's 24
-significant bits. The 8 lowest bits TestU01 reads are then zero for any
+significant bits. Of the 32 bits TestU01 reads from a value, the last 8 are
+then zero for every value from 1/2 up, and mostly zero below (bit 25 in three
+values out of four, bit 32 in all but one in a thousand), whatever the
 generator, and every test that reads them fails. `Philox4x32-10-uniform`,
 cuRAND's Philox4_32_10 through the same conversion, is the control that tells
 those failures from XORWOW's own. `curand_uniform` returns 1.0 for the 128
@@ -1052,7 +1054,11 @@ Two things the suite cannot settle at SmallCrush level, and where the
   cuRAND hands out its Philox and MRG32k3a streams. It passed BigCrush [in the
   same four shapes](#The-substreams-suite-in-four-shapes) for the four
   counter-based generators and `MRG32k3a`, but has not been run on the other
-  twelve.
+  twelve. Both suites keep the same streams for the whole battery, so a defect
+  confined to the first values of each stream escapes them: Julia 1.10's task
+  streams fail BigCrush when each stream gives its first or second draw, and
+  pass the interleaved suite (see [Julia's own task
+  streams](#Julia's-own-task-streams)).
 
 Results belong in the JOSS submission, not in CI.
 

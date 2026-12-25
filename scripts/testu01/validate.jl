@@ -18,8 +18,10 @@
 #                                         default single; `all` is single,
 #                                         interleaved and bits
 #   --generator=<name>|all                default all, the package's own;
-#                                         cuRAND's XORWOW, XORWOW-uniform
-#                                         and Philox4x32-10-uniform by name only
+#                                         cuRAND's XORWOW, XORWOW-uniform,
+#                                         Philox4x32-10-uniform and Julia's
+#                                         task streams (JuliaTasks-...) by
+#                                         name only
 #   --streams=<n>                         streams of the interleaved and
 #                                         substreams suites (64)
 #   --values=<n>                          values per stream in turn (1)
