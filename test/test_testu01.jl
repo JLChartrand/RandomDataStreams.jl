@@ -43,6 +43,39 @@ end
     @test length(aes) == 15 && isempty(TU01.suspects(aes))
 end
 
+@testset "one battery call holds 200 p-values" begin
+    # The table of statistics per test, against the batteries' own sizes.
+    for (b, n) in TU01.NTESTS
+        @test length(TU01.STATISTICS[b]) == n
+    end
+    @test [sum(TU01.STATISTICS[b]) for b in (:smallcrush, :crush, :bigcrush, :alphabit, :rabbit)] ==
+          [15, 144, 160, 17, 40]
+    # SmallCrush test by test, against TestU01 itself.
+    counts = TU01.withgen(TU01.aes(UInt8.(1:16))) do g
+        map(1:10) do t
+            rep = zeros(Cint, 11)
+            rep[t + 1] = 1
+            length(silently(() -> TU01.repeat_battery(:smallcrush, g, rep)))
+        end
+    end
+    @test counts == TU01.STATISTICS[:smallcrush]
+    # A test named twice is run once: rep[] is set, not added to.
+    @test TU01.npvalues(:bigcrush, [22, 22, 23], 16) == 192
+    @test TU01.npvalues(:bigcrush, Int[], 3) == 0
+    # BigCrush's test 22, ClosePairs, 34 times: 204 p-values, refused before
+    # anything runs.
+    rep = zeros(Cint, 107)
+    rep[23] = 34
+    @test TU01.npvalues(:bigcrush, rep) == 204
+    refused = try
+        TU01.withgen(g -> TU01.repeat_battery(:bigcrush, g, rep), TU01.aes(UInt8.(1:16)))
+        false
+    catch e
+        e isa ErrorException && occursin("204 p-values", e.msg)
+    end
+    @test refused
+end
+
 @testset "CollisionOver on small alphabets: the corrected law" begin
     # At q = 0 every clump is one collision and the recursion is the Poisson
     # law, which can be checked term by term.

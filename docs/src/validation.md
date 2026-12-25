@@ -316,7 +316,7 @@ julia scripts/testu01/replay.jl --battery=crush --suite=bits \
 ./scripts/run-campaign.sh replay --battery=crush --dry-run   # what it would do
 ```
 
-Three things about it are worth knowing.
+Six things about it are worth knowing.
 
 **It costs minutes, not hours.** `bbattery_RepeatCrush(gen, rep)` applies test
 *i* of the battery `rep[i]` times and skips the rest. Resolving the three
@@ -355,9 +355,18 @@ or a milder one.
 reports more statistics than it has tests (144 against 96 for Crush), and
 TestU01 prints the *test* number, so several lines can carry the same one: five
 lines reading `10  RandomWalk1 ...` are one test with five statistics, not
-five tests. That number goes straight into `rep`, which is why no mapping table
-is needed — but it also means "three suspect lines" and "three suspect tests"
-are different counts.
+five tests. That number goes straight into `rep` — but it also means "three
+suspect lines" and "three suspect tests" are different counts.
+
+**One call holds 200 p-values.** TestU01 stores a battery's statistics in
+arrays of 200 (`NDIM` in `bbattery.c`), and a 201st crashes it, after the 200
+before it have been computed. A full battery stays below (BigCrush reports 160),
+but a replay multiplies: BigCrush's `ClosePairs` tests store six statistics
+each, and three replays of a run that fails broadly can pass 200. `replay.jl`
+counts before it starts, from a table of the statistics each test stores
+(`TU01.STATISTICS`), and refuses a call that would not fit, listing a split:
+calls with the same options and fewer tests, each starting on the same streams
+past the run's. `run-campaign.sh replay` then skips that run and says why.
 
 ### The Crush campaign, worked through
 
