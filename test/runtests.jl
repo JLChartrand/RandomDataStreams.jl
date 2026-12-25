@@ -1791,10 +1791,11 @@ statewords(::Type{RandomDataStreams.LinRNG{N,S}}) where {N,S} = N
         @test_throws ArgumentError TaskOrder(112, :tree, 0)
         @test_throws ArgumentError TaskOrder(110, :chain, 0)
         @test_throws ArgumentError JuliaTaskDrawsGen(110, :tree, 0)
-        # The flaw the harness is to look for. The leaves of each two-level
+        # The relation that was reported. The leaves of each two-level
         # subtree come as (task's task, task, second task, root): their first
         # draws give r01 + r10 - r00 - r11 few values under 1.10, and the
-        # second draws, or 1.11, as many as there are groups.
+        # second draws, or 1.11, as many as there are groups. The relation
+        # goes at the second draw; the flaw does not, as BigCrush shows.
         relation(v, i) = let r = next_stream!(JuliaTaskDrawsGen(v, :tree, i)),
                              x = [rand(r, UInt64) for _ in 1:4000]
             length(unique(x[4j+3] + x[4j+2] - x[4j+4] - x[4j+1] for j in 0:999))

@@ -27,8 +27,8 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   spawned by a loop, or the leaves of a divide-and-conquer.
   - Without a suffix, the streams are the tasks themselves.
   - With `-draw1` or `-draw2`, a stream is the first or the second draw of
-    every task of one root. This view is needed because 1.10's flaw is
-    confined to the first draw.
+    every task of one root. This view is needed because 1.10's flaw lies in
+    the first draws of each task, which `interleaved` does not single out.
   - `test/taskrng.jl` reimplements both derivations. The test suite checks
     them against real tasks of the running Julia, and against draws real
     tasks of 1.10.14 and 1.13.5 produced.
