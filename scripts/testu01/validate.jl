@@ -19,9 +19,11 @@
 #                                         interleaved and bits
 #   --generator=<name>|all                default all, the package's own;
 #                                         cuRAND's XORWOW, XORWOW-uniform,
-#                                         Philox4x32-10-uniform and Julia's
-#                                         task streams (JuliaTasks-...) by
-#                                         name only
+#                                         Philox4x32-10-uniform, Julia's
+#                                         task streams (JuliaTasks-...) and
+#                                         the development defects
+#                                         (MRG32k3a-mantissa, PCG64-pow2,
+#                                         PCG64DXSM-pow2) by name only
 #   --streams=<n>                         streams of the interleaved and
 #                                         substreams suites (64)
 #   --values=<n>                          values per stream in turn (1)
@@ -66,6 +68,9 @@ include(joinpath(@__DIR__, "..", "..", "test", "tu01.jl"))
 include(joinpath(@__DIR__, "..", "..", "test", "xorwow.jl"))
 # Julia's own task streams, likewise: checked there against real tasks.
 include(joinpath(@__DIR__, "..", "..", "test", "taskrng.jl"))
+# The two defects of the package's own development, rebuilt as positive
+# controls: checked there against what they were.
+include(joinpath(@__DIR__, "..", "..", "test", "defects.jl"))
 
 assert_checkout(RandomDataStreams, @__DIR__)
 
@@ -123,6 +128,15 @@ const GENERATOR_STREAMS = Pair{String,Any}[
 # i-th draw of every task of root seed k - 1, the points that vary the stream at
 # a fixed position, for `single`: a flaw confined to the start of each task is
 # invisible to `interleaved`, which keeps the same streams throughout.
+#
+# The last three are the defects SmallCrush caught during the package's
+# development, rebuilt so that they can be run as positive controls
+# (test/defects.jl). MRG32k3a-mantissa is MRG32k3a with the UInt64 path that
+# 2fb68e1 removed, on the package's MRG32k3a streams; its `bits` are the words
+# in halves, low half first, and its uniforms those halves times 2^-32.
+# PCG64-pow2 and PCG64DXSM-pow2 jump 2^96 between streams and 2^64 between
+# substreams instead of the package's odd distances, from the package's seed,
+# so that their stream 1 is the package's.
 const EXTERNAL_STREAMS = Pair{String,Any}[
     "XORWOW"          => XORWOWGen,
     "XORWOW-uniform"  => () -> CurandUniformGen(XORWOWGen()),
@@ -139,6 +153,9 @@ const EXTERNAL_STREAMS = Pair{String,Any}[
     "JuliaTasks-1.11-tree"          => () -> JuliaTasksGen(111, :tree),
     "JuliaTasks-1.11-tree-draw1"    => () -> JuliaTaskDrawsGen(111, :tree, 1),
     "JuliaTasks-1.11-tree-draw2"    => () -> JuliaTaskDrawsGen(111, :tree, 2),
+    "MRG32k3a-mantissa" => MRG32k3aMantissaGen,
+    "PCG64-pow2"        => () -> PCGPow2Gen{:xsl_rr}(seed_words(2)),
+    "PCG64DXSM-pow2"    => () -> PCGPow2Gen{:dxsm}(seed_words(2)),
 ]
 
 const GENERATORS = GENERATOR_STREAMS

@@ -238,6 +238,29 @@ BigCrush, the second draws of a divide-and-conquer's tasks fail as well as the
 first, although the relation no longer holds for them. Tasks spawned by a loop
 pass at both draws, and so does every view of the 1.11 derivation.
 
+### The development defects
+
+SmallCrush caught two defects while the package was being written, both in
+constructions that a single stream of uniforms does not exercise.
+`test/defects.jl` rebuilds them so that they can be run through the same suites
+as positive controls, and the test suite checks them against what they were.
+
+- `--generator=MRG32k3a-mantissa` is MRG32k3a with the UInt64 path removed in
+  commit 2fb68e1: the mantissas of two draws in [1, 2), combined by shift and
+  exclusive or. A mantissa holds 52 bits, of which one MRG32k3a step supplies
+  fewer than 32, so bit 12 of the word is set in two words out of three. The
+  package's UInt32 never took that path, so the `bits` suite takes the 64-bit
+  words in halves, low half first, the stream that failed, and `rand(r,
+  Float64)` is those halves times 2⁻³², so that the batteries of uniforms see
+  them too. The streams are the package's.
+- `--generator=PCG64-pow2` and `--generator=PCG64DXSM-pow2` jump 2⁹⁶ between
+  streams and 2⁶⁴ between substreams, the layout of xoroshiro128, instead of
+  the package's odd distances. A jump of 2⁹⁶ steps multiplies the state by
+  1 + 2⁹⁸u, u odd, and adds a multiple of 2⁹⁶, modulo 2¹²⁸, so the starts of
+  successive streams form an arithmetic
+  progression whose difference is a multiple of 2⁹⁶: all streams agree in the
+  low 96 bits of their state, at every step. Stream 1 is the package's.
+
 Each run writes three things. TestU01's own report goes to its own log:
 per-test reports are on by default, because they are the canonical artefact to
 archive and because they make a long run observable — the log fills as tests
