@@ -294,7 +294,37 @@ function parse_args(args)
     for t in opts.tests
         1 <= t <= n || error("test $t is not in $(opts.battery), which has $n tests")
     end
+    fits_one_call(Symbol(opts.battery), opts.tests, opts.reps)
     return opts
+end
+
+# One battery call holds TU01.NDIM = 200 p-values, and TestU01 crashes on the
+# 201st, after computing the others: refuse such a call before it starts, and
+# say how to split it. Each call of the split starts on the same streams, past
+# the run's, as the single call would have; only the tests differ.
+function fits_one_call(battery::Symbol, tests, reps::Integer)
+    k = TU01.npvalues(battery, tests, reps)
+    k <= TU01.NDIM && return
+    stats = TU01.STATISTICS[battery]
+    big = [t for t in unique(tests) if reps * stats[t] > TU01.NDIM]
+    isempty(big) ||
+        error("test $(big[1]) alone, $reps time(s), would store $(reps * stats[big[1]]) " *
+              "p-values, and TestU01 holds $(TU01.NDIM) per call: pass --reps=" *
+              "$(TU01.NDIM ÷ stats[big[1]]) or fewer")
+    calls, cur = Vector{Int}[], Int[]
+    for t in sort(unique(tests))
+        if !isempty(cur) && reps * sum(stats[[cur; t]]) > TU01.NDIM
+            push!(calls, cur)
+            cur = Int[]
+        end
+        push!(cur, t)
+    end
+    push!(calls, cur)
+    error("these tests, $reps time(s) each, would store $k p-values, and TestU01 " *
+          "holds $(TU01.NDIM) per call: past that it crashes, after computing the " *
+          "first $(TU01.NDIM). Split them over $(length(calls)) calls, with the same options:\n" *
+          join(("  --tests=" * join(c, ",") * "   ($(reps * sum(stats[c])) p-values)"
+                for c in calls), "\n"))
 end
 
 function main(args)

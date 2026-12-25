@@ -692,6 +692,58 @@ const NTESTS = Dict(:smallcrush => 10, :crush => 96, :bigcrush => 106,
                     :alphabit => 9, :rabbit => 26)
 
 """
+    NDIM
+
+The most p-values one battery call can hold: 200, `NDIM` in `bbattery.c`. The
+battery writes its statistics into `bbattery_pVal[]` and `bbattery_TestNames[]`,
+and the names are allocated for indices 0 to 199 only, so a 201st statistic
+copies its name through a null pointer and TestU01 crashes -- after computing
+the 200 before it. Only a repeat call can get there: the full batteries report
+at most 160.
+"""
+const NDIM = 200
+
+"""
+    STATISTICS
+
+The number of p-values each test of each battery stores, indexed by test
+number: BigCrush's test 22, `ClosePairs` with t = 3, stores six. Read from
+`bbattery.c` as a 64-bit build compiles it (`USE_LONGLONG`, 64-bit `long`).
+Concatenated, the tests' statistic names are those of complete runs of Crush,
+BigCrush, Alphabit and Rabbit, in order, and the package's tests check
+SmallCrush test by test. A bit-level battery skips some tests when it is given
+too few bits, so for Alphabit and Rabbit the count is an upper bound.
+"""
+const STATISTICS = Dict(
+    :smallcrush => [1, 1, 1, 1, 1, 2, 1, 1, 1, 5],
+    :crush => [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 5, 6, 6,
+               1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+               2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+               1, 1, 1, 1, 5, 5, 5, 5, 5, 5, 2, 2, 1, 1, 1, 2, 2, 1, 1, 1,
+               1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 1, 1, 1, 1],
+    :bigcrush => [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+                  1, 6, 6, 6, 6, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+                  1, 1, 1, 1, 1, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+                  1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 5, 5, 5, 5, 5, 5, 2,
+                  2, 1, 1, 1, 1, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+                  2, 2, 1, 1, 1, 1],
+    :alphabit => [1, 1, 1, 1, 1, 1, 1, 5, 5],
+    :rabbit => [1, 1, 1, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2,
+                1, 1, 1, 5, 5, 5])
+
+"""
+    npvalues(battery, rep) -> Int
+    npvalues(battery, tests, reps) -> Int
+
+How many p-values a repeat call stores: `rep[t + 1]` times the statistics of
+test t, summed; or `reps` times those of each test in `tests`, once each.
+"""
+npvalues(battery::Symbol, rep::AbstractVector{<:Integer}) =
+    sum(rep[t + 1] * STATISTICS[battery][t] for t in eachindex(STATISTICS[battery]))
+npvalues(battery::Symbol, tests, reps::Integer) =
+    reps * sum((STATISTICS[battery][t] for t in unique(tests)); init = 0)
+
+"""
     repeat_battery(battery, g, rep; nb = 0, r = 0, s = 32) -> Vector{Statistic}
 
 `bbattery_Repeat<Battery>`: apply test *i* of the battery `rep[i]` times and
@@ -710,6 +762,9 @@ function repeat_battery(battery::Symbol, g::Union{Gen,NativeGen}, rep::Vector{Ci
     n === nothing && error("no repeat battery for $battery")
     length(rep) == n + 1 ||
         error("rep has $(length(rep)) elements; $battery needs $(n + 1)")
+    k = npvalues(battery, rep)
+    k <= NDIM || error("this call would store $k p-values, and TestU01 holds $NDIM " *
+                       "per call: split the tests over several calls")
     (battery === :alphabit || battery === :rabbit) && nb <= 0 &&
         error("$battery needs the number of bits the original run used (nb)")
     GC.@preserve g rep begin

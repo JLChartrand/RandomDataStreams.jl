@@ -81,6 +81,15 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   gives back its count exactly. The BigCrush path is unchanged: it reproduces
   the October calibration's counts and p-values.
 
+### Fixed
+
+- **`replay.jl` refuses a call TestU01 cannot hold.** One battery call stores
+  at most 200 p-values, and the 201st crashes TestU01 after the 200 before it
+  have been computed; three replays of a broadly failing BigCrush run can get
+  there. `replay.jl` now counts the p-values a call would store and, past 200,
+  stops before running anything and lists calls that fit. `repeat_battery`
+  refuses such a `rep` too, which covers `calibrate.jl`.
+
 ## [0.4.1]
 
 The package itself does not change. The TestU01 harness corrects BigCrush's
