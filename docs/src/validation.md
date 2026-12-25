@@ -229,9 +229,12 @@ streams are the tasks of root seed 0, for `single` and `interleaved`, and
 second draw of every task of root seed k − 1, one task after the other, for
 `single`, and `--skip` skips root seeds. This is the view that varies the
 stream at a fixed position (L'Ecuyer et al. 2021, Sec. 5). It is needed here
-because 1.10's flaw is confined to the first draw of each task, and
-`interleaved` keeps the same streams throughout: for 64 streams, the first
-draws are its first 64 values.
+because 1.10's flaw lies in the first draws of each task, and `interleaved`
+keeps the same streams throughout: for 64 streams, the first and second draws
+are its first 128 values. The flaw reaches further than `a + d = b + c`: on
+BigCrush, the second draws of a divide-and-conquer's tasks fail as well as the
+first, although the relation no longer holds for them. Tasks spawned by a loop
+pass at both draws, and so does every view of the 1.11 derivation.
 
 Each run writes three things. TestU01's own report goes to its own log:
 per-test reports are on by default, because they are the canonical artefact to

@@ -22,7 +22,8 @@
 # divide-and-conquer satisfy a + d = b + c, register by register, and their
 # first draws nearly so: nine distinct values of r01 + r10 - r00 - r11 in
 # thousands of seeds. From the second draw on, xoshiro's GF(2)-linear step has
-# broken the relation.
+# broken the relation, but not the flaw: BigCrush fails the second draws of a
+# divide-and-conquer's tasks too (docs/src/validation.md).
 #
 # Two orders of tasks, from a root task after `Random.seed!(seed)`:
 #

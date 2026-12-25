@@ -98,6 +98,9 @@ nested pattern are related: in February 2024 it was shown that for four tasks
 first), `r01 + r10 - r00 - r11` of their first draws takes a handful of
 values instead of being uniform. Julia 1.11 changed the derivation (PR
 #53408); 1.10, the long-term support release, did not receive the change.
+Through this package's TestU01 harness, the first and the second draws of the
+tasks of a divide-and-conquer fail BigCrush under 1.10's derivation, and pass
+under 1.11's.
 
 This package does not use the generator Julia gives tasks. A stream from
 `next_stream!`, handed to each task or replication as above, does not depend on
