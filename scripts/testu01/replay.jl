@@ -266,6 +266,12 @@ function parse_args(args)
             opts.values === nothing  && (opts = merge(opts, (values = shape[2],)))
         end
     end
+    # Each test once, in the order the battery runs them. A summary names a test
+    # once per statistic it singled out, and rep[] is indexed by test, so a
+    # test named twice runs no more often; and Repeat<Battery> goes through its
+    # tests in increasing order, whatever order they were given in. The log
+    # header and replays.tsv then say what ran.
+    opts = merge(opts, (tests = sort(unique(opts.tests)),))
     opts = merge(opts, (streams = something(opts.streams, 64), values = something(opts.values, 1)))
     # The run drew from streams from+1..from+streams (from+1 alone outside the
     # shaped suites; substreams of stream 1 in the substreams suite), `from`

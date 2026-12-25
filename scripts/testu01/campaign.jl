@@ -24,8 +24,10 @@
 #                                         streams, v values from each in turn
 #                                         (default 64x1)
 #   --generator=<name>[,<name>]|all       default all, the package's own;
-#                                         cuRAND's XORWOW, XORWOW-uniform
-#                                         and Philox4x32-10-uniform by name only
+#                                         cuRAND's XORWOW, XORWOW-uniform,
+#                                         Philox4x32-10-uniform and Julia's
+#                                         task streams (JuliaTasks-...) by
+#                                         name only
 #   --skip=<n>                            start every job past the first n
 #                                         streams (substreams for the
 #                                         substreams suite); default 0. See
