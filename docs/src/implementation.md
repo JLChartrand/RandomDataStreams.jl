@@ -289,12 +289,20 @@ lifting-the-exponent lemma,
 v2(a^n - 1) = v2(a - 1) + v2(a + 1) + v2(n) - 1 = 2 + v2(n)   (n even),
 ```
 
-so a jump of `2^m` produces a jump multiplier congruent to `1` modulo
-`2^(m+2)`. With `m = 96`, the states of successive streams agree in their low
-98 bits up to an arithmetic progression. Each stream still passes SmallCrush on
-its own; interleaving 64 of them round-robin fails it outright, with 14 of 15
-p-values at 0. The package's inter-stream battery found this, which is the
-argument for having one.
+so a jump of `2^m` maps a state `s` to `A s + C` with `v2(A - 1) = m + 2` and,
+the increment being odd, `v2(C) = m`. With `m = 96`, the stream starts form an
+exact arithmetic progression modulo `2^128` whose difference is `2^96` times an
+odd number: all streams share the low 96 bits of their state, at every step.
+Each stream still passes SmallCrush on its own. For PCG64, interleaving 64 of
+them round-robin fails it outright, with 14 of 15 p-values at 0, and BigCrush
+fails in every interleaved shape. The package's inter-stream battery found
+this, which is the argument for having one. PCG64DXSM's streams pass both,
+although they share the same 96 bits: its output function, which multiplies
+the high half of the state by the low half, hides the shared bits from the
+batteries, while the relation between the states is still there: a pass is not
+a proof. Both layouts are rebuilt
+as positive controls (see [the development
+defects](validation.md#The-development-defects) in the validation notes).
 
 An odd distance has `v2(n) = 0`, leaving the jump multiplier as far from the
 identity as the multiplier itself. Substreams are therefore `2^64 + 1` apart

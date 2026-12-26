@@ -46,11 +46,19 @@ const PCG_INCREMENT = (UInt128(6364136223846793005) << 64) | UInt128(14426950408
 #
 #     v2(a^n - 1) = v2(a - 1) + v2(a + 1) + v2(n) - 1 = 2 + v2(n)   (n even),
 #
-# so jumping a power-of-two distance 2^m gives a jump multiplier congruent to 1
-# modulo 2^(m+2). With m = 96 the 64 streams handed out by `next_stream!` have
-# states agreeing in their low 98 bits up to an arithmetic progression, and
-# interleaving them round-robin fails SmallCrush outright -- 14 of 15 p-values
-# at 0, against a clean pass for the same generator used as a single stream.
+# so a jump of 2^m maps a state s to A s + C with v2(A - 1) = m + 2 and, the
+# increment being odd, v2(C) = m. With m = 96 the stream starts then form an
+# exact arithmetic progression modulo 2^128, whose difference has v2 = 96 (the
+# v2 >= 98 of (A - 1) s cannot cancel the 96 of C, and A^k leaves a difference
+# with v2 = 96 unchanged modulo 2^128): all streams share the low 96 bits of
+# their state, at every step. For PCG64, interleaving 64 of them round-robin
+# fails SmallCrush outright -- 14 of 15 p-values at 0, against a clean pass
+# for the same generator used as a single stream -- and BigCrush in every
+# interleaved shape. PCG64DXSM's pass both: its output function, which
+# multiplies the high half of the state by the low half, hides the shared bits
+# from the batteries; the relation between the states is still there. Both
+# layouts are rebuilt in test/defects.jl, where the test suite checks this
+# algebra.
 #
 # Odd distances have v2(n) = 0, so the jump multiplier is as far from the
 # identity as the multiplier itself. Substreams are therefore 2^64 + 1 apart
@@ -394,7 +402,9 @@ congruential state, period 2^128, 64 bits of output per draw. This is the
 default bit generator of NumPy, and the outputs here match it exactly for the
 same state.
 
-Streams are 2^96 values apart and substreams 2^64, giving 2^32 streams of 2^32
+Streams are about 2^96 values apart and substreams about 2^64 (exactly
+2^32 * (2^64 + 1) + 1 and 2^64 + 1: power-of-two distances would make the
+streams share the low 96 bits of their state), giving 2^32 streams of 2^32
 substreams — the same scale as `Xoroshiro128p`, so it suits mild parallelism
 rather than large simulations. Jumping to an arbitrary position costs
 `O(log n)` multiplications, the cheapest of any generator in the package.
