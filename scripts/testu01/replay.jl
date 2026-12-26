@@ -101,15 +101,35 @@ end
 """
     finished(log) -> Bool
 
-Whether a battery log carries a complete summary. TestU01 closes every one with
-"All tests were passed", or "All other tests were passed" when it singled some
-out. A log without that line is an interrupted run -- the campaign leaves one
-behind for every restart, and three of them sit in some of its run directories
--- and the difference matters: such a log has no suspects to *read*, which is
-not the same as having none to find.
+Whether a battery log carries a complete summary. TestU01 closes one with "All
+tests were passed", or with "All other tests were passed" when it singled some
+out -- unless it singled out every statistic, as Alphabit does for a badly
+broken bit stream: the list of suspects then ends with its rule of dashes and
+nothing follows. A summary whose list of suspects has entries and its closing
+rule is therefore complete too. A log with neither is an interrupted run -- the
+campaign leaves one behind for every restart, and three of them sit in some of
+its run directories -- and the difference matters: such a log has no suspects
+to *read*, which is not the same as having none to find.
 """
-finished(log::AbstractString) =
-    any(occursin(r"All (other )?tests were passed", l) for l in eachline(log))
+function finished(log::AbstractString)
+    summary = inblock = entries = false
+    for line in eachline(log)
+        occursin(r"All (other )?tests were passed", line) && return true
+        occursin(r"=+ Summary results of ", line) && (summary = true)
+        if summary && occursin("The following tests gave p-values outside", line)
+            inblock = true
+        elseif inblock
+            # The same reading as `suspects`: the block ends at the first rule
+            # that follows an entry.
+            if occursin(r"^\s*-{10,}\s*$", line)
+                entries && return true
+            elseif occursin(r"^\s*\d+\s", line)
+                entries = true
+            end
+        end
+    end
+    return false
+end
 
 """
     newest_finished(dir) -> String

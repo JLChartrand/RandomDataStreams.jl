@@ -108,6 +108,12 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   replay's log header, console and `replays.tsv` could list one test three
   times, and in the order the tests were given rather than the one TestU01
   runs them in. What is replayed does not change.
+- **`replay.jl` takes a log in which every statistic was singled out.** It
+  read a log as complete only if it ended with "All (other) tests were
+  passed". TestU01 omits that line when it lists every statistic, and Alphabit
+  does that for a broken bit stream. `replay.jl` then refused the run as
+  interrupted. It now also accepts a summary whose list of suspects is closed.
+  Truncated logs are still refused.
 - **The power-of-two PCG layout is described exactly.** The comment in
   `src/pcg/pcg.jl` and the implementation notes said the streams' states
   "agree in their low 98 bits up to an arithmetic progression". In fact the
