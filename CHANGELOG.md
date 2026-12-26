@@ -33,6 +33,20 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     them against real tasks of the running Julia, and against draws real
     tasks of 1.10.14 and 1.13.5 produced.
   - A FAQ entry explains why the package's streams are not affected on 1.10.
+- **The harness reruns the two development defects as positive controls.**
+  `test/defects.jl` rebuilds them, outside the package, and `validate.jl`
+  runs them by name.
+  - `--generator=MRG32k3a-mantissa` is MRG32k3a with the 64-bit integer path
+    that combined two mantissas, which 0.1.0 shipped and 0.2.0 removed. The
+    bits suite reads its words in 32-bit halves.
+  - `--generator=PCG64-pow2` and `PCG64DXSM-pow2` jump 2⁹⁶ between streams and
+    2⁶⁴ between substreams, as PCG first did.
+  - The test suite checks the words against the old code, and the jumps
+    against the algebra that makes the streams share the low 96 bits of their
+    state.
+  - Under a protocol fixed in advance, the mantissa words fail Alphabit and
+    Rabbit, and PCG64's streams fail BigCrush in all four interleaved shapes.
+    PCG64DXSM's pass all four.
 
 ### Changed
 
@@ -94,6 +108,18 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   replay's log header, console and `replays.tsv` could list one test three
   times, and in the order the tests were given rather than the one TestU01
   runs them in. What is replayed does not change.
+- **`replay.jl` takes a log in which every statistic was singled out.** It
+  read a log as complete only if it ended with "All (other) tests were
+  passed". TestU01 omits that line when it lists every statistic, and Alphabit
+  does that for a broken bit stream. `replay.jl` then refused the run as
+  interrupted. It now also accepts a summary whose list of suspects is closed.
+  Truncated logs are still refused.
+- **The power-of-two PCG layout is described exactly.** The comment in
+  `src/pcg/pcg.jl` and the implementation notes said the streams' states
+  "agree in their low 98 bits up to an arithmetic progression". In fact the
+  stream starts form an arithmetic progression of difference 2⁹⁶ times an odd
+  number, so all streams share the low 96 bits of their state at every step.
+  The `PCG64` docstring now gives the exact, odd, jump distances.
 
 ## [0.4.1]
 
@@ -599,6 +625,13 @@ was registered from, to `e6376ae`.
   while sixty-four interleaved failed with fourteen of fifteen p-values at
   zero. Stream and substream distances are now odd, `2^32(2^64+1)+1` and
   `2^64+1`. Found by the interleaved battery, which is in the test suite.
+- MRG32k3a's `rand!` and arrays of `UInt64`, such as `rand(rng, UInt64, n)`,
+  combined the mantissas of two draws in [1, 2). MRG32k3a supplies fewer than
+  32 random bits per draw, not 52, so bit 12 of each word was set in two words
+  out of three, and SmallCrush on the words returned six p-values at zero.
+  The scalar `rand(rng, UInt64)` assembled 16-bit chunks and was sound. Both
+  now use the chunk assembly (`2fb68e1`). This entry was missing until
+  2026-12-26.
 
 ## [0.1.0]
 

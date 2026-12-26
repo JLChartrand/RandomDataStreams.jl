@@ -4,6 +4,7 @@ using Random
 
 include("xorwow.jl")      # cuRAND's XORWOW, which the TestU01 harness tests
 include("taskrng.jl")     # Julia's own task streams, which it tests too
+include("defects.jl")     # the development defects, which it runs as controls
 
 statewords(::Type{RandomDataStreams.LinRNG{N,S}}) where {N,S} = N
 
@@ -1803,6 +1804,78 @@ statewords(::Type{RandomDataStreams.LinRNG{N,S}}) where {N,S} = N
         @test relation(110, 1) <= 9
         @test relation(110, 2) == 1000
         @test relation(111, 1) == 1000
+    end
+
+    @testset "the development defects, as they were" begin
+        # MRG32k3a's UInt64 path before 2fb68e1. The words were computed at
+        # 2fb68e1^, by `rand!` on a Vector{UInt64} from `MRG32k3a()`, whose
+        # state is the package's stream 1; so was the count of bit 12.
+        r = next_stream!(MRG32k3aMantissaGen())
+        @test [rand(r, UInt64) for _ in 1:8] == UInt64[
+            0x2083cd076b296518, 0x4f26d0914fb67d36, 0x38bcbcf819666888, 0x7b1404a8007c25b0,
+            0x22d022ef49239c17, 0x935797e7b714868f, 0x538a5784e058d3d8, 0x9c2d166de49dbe77]
+        r = next_stream!(MRG32k3aMantissaGen())
+        @test count(_ -> (rand(r, UInt64) >> 12) & 1 == 1, 1:30_000) == 20117
+        # the 32-bit stream: the same words in halves, low half first
+        r = next_stream!(MRG32k3aMantissaGen())
+        @test [rand(r, UInt32) for _ in 1:4] == UInt32[0x6b296518, 0x2083cd07, 0x4fb67d36, 0x4f26d091]
+        r = next_stream!(MRG32k3aMantissaGen())
+        @test rand(r, Float64) == 0x6b296518 * 0x1p-32 && rand(r, Float64) == 0x2083cd07 * 0x1p-32
+
+        # PCG with jumps of 2^96 and 2^64, checked against the closed form
+        # computed in BigInt rather than by the package's `_lcg_advance`:
+        # s advanced n steps is a^n s + c (a^n - 1)/(a - 1) modulo 2^128, the
+        # quotient taken exactly by reducing a^n modulo 2^128 (a - 1).
+        M = big(2)^128
+        jumped(s, n, a, c) = let an = powermod(big(a), big(n), M * (big(a) - 1))
+            UInt128(mod(an * big(s) + big(c) * div(an - 1, big(a) - 1), M))
+        end
+        c = RandomDataStreams.PCG_INCREMENT
+        seed = RandomDataStreams._splitmix_words(UInt64(12345), 2)   # the harness's seeds
+        for (V, Gen) in ((:xsl_rr, PCG64Gen), (:dxsm, PCG64DXSMGen))
+            a = RandomDataStreams._pcg_mult(Val(V))
+            g = PCGPow2Gen{V}(seed)
+            streams = [next_stream!(g) for _ in 1:65]
+            s = [x.rng.Cg for x in streams]
+
+            # stream 1 is the package's, state and output
+            p = next_stream!(Gen(seed))
+            q = deepcopy(streams[1])
+            @test s[1] == p.Cg
+            @test [rand(q, UInt64) for _ in 1:5] == [rand(p, UInt64) for _ in 1:5]
+            @test rand(q, UInt32) == rand(p, UInt32) && rand(q, Float64) == rand(p, Float64)
+
+            # the jumps, and the reference against the package's own long jump
+            @test all(s[k] == jumped(s[1], (k - 1) * big(2)^96, a, c) for k in (2, 3, 65))
+            pg = Gen(seed)
+            ps = [next_stream!(pg).Cg for _ in 1:3]
+            @test ps[2] == jumped(ps[1], RandomDataStreams._PCG_LONG_JUMP, a, c)
+
+            # the defect: the stream starts are an arithmetic progression
+            # modulo 2^128 whose difference is a multiple of 2^96, so every
+            # pair of streams agrees in the low 96 bits of its state, then and
+            # at every later step; the package's odd jumps leave nothing alike
+            d = s[2] - s[1]
+            @test trailing_zeros(d) == 96 && all(s[k+1] - s[k] == d for k in 1:64)
+            x, y = deepcopy(streams[1]), deepcopy(streams[40])
+            for _ in 1:1001
+                rand(x, UInt64)
+                rand(y, UInt64)
+            end
+            @test trailing_zeros(x.rng.Cg - y.rng.Cg) >= 96
+            @test trailing_zeros(ps[2] - ps[1]) == 0 && ps[3] - ps[2] != ps[2] - ps[1]
+
+            # substreams of stream 1, 2^64 apart, likewise
+            r = deepcopy(streams[1])
+            sub = [r.rng.Cg]
+            for _ in 2:6
+                next_substream!(r)
+                push!(sub, r.rng.Cg)
+            end
+            @test all(sub[j] == jumped(sub[1], (j - 1) * big(2)^64, a, c) for j in 2:6)
+            e = sub[2] - sub[1]
+            @test trailing_zeros(e) == 64 && all(sub[j+1] - sub[j] == e for j in 1:5)
+        end
     end
 
 

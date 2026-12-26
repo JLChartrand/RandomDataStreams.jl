@@ -238,6 +238,37 @@ BigCrush, the second draws of a divide-and-conquer's tasks fail as well as the
 first, although the relation no longer holds for them. Tasks spawned by a loop
 pass at both draws, and so does every view of the 1.11 derivation.
 
+### The development defects
+
+SmallCrush caught two defects in the package's first weeks, both in
+constructions that a single stream of uniforms does not exercise; the first had
+shipped in 0.1.0.
+`test/defects.jl` rebuilds them so that they can be run through the same suites
+as positive controls, and the test suite checks them against what they were.
+
+- `--generator=MRG32k3a-mantissa` is MRG32k3a with the UInt64 path removed in
+  commit 2fb68e1: the mantissas of two draws in [1, 2), combined by shift and
+  exclusive or. A mantissa holds 52 bits, of which one MRG32k3a step supplies
+  fewer than 32, so bit 12 of the word is set in two words out of three. The
+  package's UInt32 never took that path, so the `bits` suite takes the 64-bit
+  words in halves, low half first, the stream that failed, and `rand(r,
+  Float64)` is those halves times 2⁻³², so that the batteries of uniforms see
+  them too. The streams are the package's.
+- `--generator=PCG64-pow2` and `--generator=PCG64DXSM-pow2` jump 2⁹⁶ between
+  streams and 2⁶⁴ between substreams, the layout of xoroshiro128, instead of
+  the package's odd distances. A jump of 2⁹⁶ steps multiplies the state by
+  1 + 2⁹⁸u, u odd, and adds 2⁹⁶ times an odd number, modulo 2¹²⁸, so the starts
+  of successive streams form an arithmetic progression whose difference is 2⁹⁶
+  times an odd number: all streams agree in the low 96 bits of their state, at
+  every step. Stream 1 is the package's.
+
+Under a protocol fixed in advance, the mantissa words fail all 17 statistics of
+Alphabit and 28 of Rabbit's 40, and PCG64's streams fail BigCrush in all four
+interleaved shapes, with 85 to 152 of 160 statistics persisting. PCG64DXSM's
+streams pass all four, although they share the same 96 bits: its output
+function, which multiplies the high half of the state by the low half, hides
+them from the batteries.
+
 Each run writes three things. TestU01's own report goes to its own log:
 per-test reports are on by default, because they are the canonical artefact to
 archive and because they make a long run observable — the log fills as tests
@@ -1058,7 +1089,10 @@ Two things the suite cannot settle at SmallCrush level, and where the
   confined to the first values of each stream escapes them: Julia 1.10's task
   streams fail BigCrush when each stream gives its first or second draw, and
   pass the interleaved suite (see [Julia's own task
-  streams](#Julia's-own-task-streams)).
+  streams](#Julia's-own-task-streams)). And a pass is not a proof: rebuilt with
+  power-of-two jumps, PCG64DXSM's streams share the low 96 bits of their state
+  and pass the interleaved suite in all four shapes (see [the development
+  defects](#The-development-defects)).
 
 Results belong in the JOSS submission, not in CI.
 
