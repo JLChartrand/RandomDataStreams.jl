@@ -15,6 +15,11 @@ jobs:
     name: Julia ${{ matrix.version }} - ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     permissions:
+      # julia-actions/cache deletes the caches it supersedes, which needs
+      # actions: write; listing any permission drops the others, so contents
+      # is named too. Pull requests from forks still get a read-only token.
+      actions: write
+      contents: read
       id-token: write
     strategy:
       fail-fast: false
