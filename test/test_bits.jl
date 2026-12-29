@@ -63,3 +63,53 @@ end
         end
     end
 end
+
+
+"""
+    linear_complexity(s) -> Int
+
+The length of the shortest linear recurrence over GF(2) that generates the bit
+sequence `s` (Berlekamp-Massey). A random sequence of n bits has about n/2.
+"""
+function linear_complexity(s::AbstractVector{Bool})
+    n = length(s)
+    c = falses(n + 1); c[1] = true      # connection polynomial
+    b = falses(n + 1); b[1] = true      # its value before the last length change
+    L, m = 0, -1
+    for i in 0:n-1
+        d = s[i+1]
+        for j in 1:L
+            d ⊻= c[j+1] & s[i-j+1]
+        end
+        d || continue
+        t = copy(c)
+        shift = i - m
+        for j in 0:n-shift
+            b[j+1] && (c[j+shift+1] ⊻= true)
+        end
+        if 2L <= i
+            L, m, b = i + 1 - L, i, t
+        end
+    end
+    return L
+end
+
+@testset "the + scramblers' lowest bit is linear" begin
+    # What the `reversed` suite of scripts/testu01/validate.jl puts first:
+    # bit 0 of the output. For `+` it is the sum modulo 2 of the low bits of two
+    # state words, a linear function of a state that evolves linearly over
+    # GF(2), so its linear complexity is at most the state size (Blackman and
+    # Vigna 2021); `++` and `**` pass it through additions and multiplications
+    # whose carries make it look random. Streams 1 from the harness's seeds.
+    @test linear_complexity(Bool[1, 0, 1, 0, 1, 0, 1, 0]) == 2
+    @test linear_complexity(Bool[0, 0, 0, 1]) == 4
+    seeded(G, k) = next_stream!(G(RandomDataStreams._splitmix_words(UInt64(12345), k)))
+    low(r, n) = [rand(r, UInt64) % Bool for _ in 1:n]
+    for (G, k) in ((Xoroshiro128pGen, 2), (Xoshiro256plusGen, 4), (Xoshiro512pGen, 8))
+        @test linear_complexity(low(seeded(G, k), 2000)) <= 64k
+    end
+    for (G, k) in ((Xoroshiro128ppGen, 2), (Xoroshiro128ssGen, 2), (Xoshiro256ppGen, 4),
+                   (Xoshiro256ssGen, 4), (Xoshiro512ppGen, 8), (Xoshiro512ssGen, 8))
+        @test abs(linear_complexity(low(seeded(G, k), 2000)) - 1000) <= 10
+    end
+end

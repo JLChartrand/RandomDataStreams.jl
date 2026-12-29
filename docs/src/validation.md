@@ -131,6 +131,27 @@ A replay has to consume the same number of bits as the run it replicates, so
 `validate.jl` records `# bits = N` in the log header and `replay.jl` reads it
 back from there; `--bits` overrides it.
 
+### The low bits first: the `reversed` suite
+
+A battery of uniforms reads the 30 most significant bits of each value, and a
+bit battery reads the whole word without favouring any position, so neither
+isolates the lowest bits of a word, where the `+` scramblers are weak: for
+`Xoroshiro128+`, bit 0 of the output is a linear function of the state, with
+a linear complexity of at most 128 (`test/test_bits.jl` checks it, and that it
+is about half the length for `++` and `**`). The `reversed` suite gives
+TestU01 the `bits` suite's words with their bit order reversed, through the
+same bit generator, so that BigCrush reads bits 0 to 29 of the output, bit 0
+first, and its tests' parameter `r` is the bit of the output. This is how
+Lemire and O'Neill (2019) made BigCrush fail the `+` scramblers.
+
+```bash
+julia scripts/testu01/validate.jl --battery=bigcrush --suite=reversed --generator=Xoroshiro128p
+```
+
+`test/test_testu01.jl` checks that the uniforms TestU01 reads from it, through
+`unif01_StripD`, are the reversed words over 2³². Like `substreams`, the suite
+runs only when named: `--suite=all` means what it always meant.
+
 ## Running Crush and BigCrush
 
 These are **not** part of `Pkg.test()` and must not become part of it. The
