@@ -22,6 +22,29 @@ single_stream(rng) = () -> rand(rng, Float64)
     @test_throws ErrorException run_battery(() -> error("boom"), "guard")
 end
 
+@testset "the reversed suite: low bits first, as TestU01 reads them" begin
+    # scripts/testu01/validate.jl's `reversed` suite hands TestU01
+    # bitreverse(rand(rng, UInt32)) through a bit generator. For the xoshiro
+    # and xoroshiro generators that UInt32 is the low half of the 64-bit output,
+    # so bit 0 of the output becomes bit 31 of the word; TestU01's uniform is
+    # the word over 2^32, read here through unif01_StripD as a battery reads it.
+    # Stream 1 of the harness's Xoroshiro128+, from the harness's seed.
+    seed = RandomDataStreams._splitmix_words(UInt64(12345), 2)
+    a = next_stream!(Xoroshiro128pGen(seed))
+    b = deepcopy(a)
+    c = deepcopy(a)
+    words = [rand(b, UInt64) for _ in 1:8]
+    @test [rand(c, UInt32) for _ in 1:8] == [w % UInt32 for w in words]
+    rev = [bitreverse(w % UInt32) for w in words]
+    @test [(r >> 31) % Bool for r in rev] == [w % Bool for w in words]
+    @test [bitreverse(r) for r in rev] == [w % UInt32 for w in words]
+    seen = run_battery(() -> TU01.withgen(TU01.bitgen(() -> bitreverse(rand(a, UInt32)),
+                                                      "Xoroshiro128p reversed")) do g
+                           [TU01.stripd(g) for _ in 1:8]
+                       end, "reversed")
+    seen === nothing || @test seen == [r * 0x1p-32 for r in rev]
+end
+
 @testset "the callback hands TestU01 what a native generator would" begin
     # TestU01's own MRG32k3a and the package's give the same numbers from the
     # published state, one from inside the library and one through the Julia

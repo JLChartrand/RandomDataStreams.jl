@@ -61,11 +61,12 @@ include("validate.jl")
 ntests(battery::AbstractString) = TU01.NTESTS[Symbol(battery)]
 known_battery(battery::AbstractString) = haskey(TU01.NTESTS, Symbol(battery))
 
-# Past everything any suite of the campaign consumes: `single` and `bits` take
-# stream 1, `interleaved` takes 1..streams (64 by default). A round number well
-# clear of both is easier to reason about later than a computed minimum, and
-# advancing a stream is a jump-ahead, not a draw -- it costs nothing. A shape
-# with more streams than that skips as many streams as it has.
+# Past everything any suite of the campaign consumes: `single`, `bits` and
+# `reversed` take stream 1, `interleaved` takes 1..streams (64 by default). A
+# round number well clear of both is easier to reason about later than a
+# computed minimum, and advancing a stream is a jump-ahead, not a draw -- it
+# costs nothing. A shape with more streams than that skips as many streams as
+# it has.
 const DEFAULT_SKIP = 1024
 
 """

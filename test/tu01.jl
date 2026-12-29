@@ -240,6 +240,18 @@ function withgen(body, g::Union{Gen,NativeGen})
     end
 end
 
+"""
+    stripd(g, r = 0) -> Float64
+
+One uniform from the live generator `g`, taken the way the batteries take it:
+TestU01's `unif01_StripD`, which drops the `r` most significant bits. For a bit
+generator (`bitgen`) it shows what a battery of uniforms makes of the words.
+"""
+function stripd(g::Union{Gen,NativeGen}, r::Integer = 0)
+    g.ptr == C_NULL && error("generator already freed")
+    return ccall((:unif01_StripD, libtestu01), Float64, (Ptr{Cvoid}, Cint), g.ptr, r)
+end
+
 # What TestU01 prints ---------------------------------------------------------
 
 """

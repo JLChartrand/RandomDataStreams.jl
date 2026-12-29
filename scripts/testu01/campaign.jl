@@ -17,9 +17,9 @@
 #   --bits-battery=<name>[,<name>]        what the bits suite runs
 #                                         (default alphabit,rabbit)
 #   --bits=<n>                            size for alphabit/rabbit
-#   --suite=<suite>[,<suite>]|all         single, interleaved, substreams, bits;
-#                                         default all, which is the three
-#                                         suites but substreams
+#   --suite=<suite>[,<suite>]|all         single, interleaved, substreams, bits,
+#                                         reversed; default all, which is
+#                                         single, interleaved and bits
 #   --shapes=<s>x<v>[,<s>x<v>]            interleaved and substreams shapes: s
 #                                         streams, v values from each in turn
 #                                         (default 64x1)
@@ -74,10 +74,11 @@ const PROV = provenance()
 
 const HERE      = @__DIR__
 const VALIDATE  = joinpath(HERE, "validate.jl")
-const SUITES    = ["single", "interleaved", "substreams", "bits"]
-# What `all` means. It predates the substreams suite, and a results directory
-# started with it must resume the same matrix, so the fourth suite is run only
-# when named.
+const SUITES    = ["single", "interleaved", "substreams", "bits", "reversed"]
+# What `all` means. It predates the substreams and reversed suites, and a
+# results directory started with it must resume the same matrix, so those two
+# are run only when named. `reversed` takes `--battery`, like `single`: its
+# words, bit order reversed, are for a battery of uniforms (see validate.jl).
 const ALL_SUITES = ["single", "interleaved", "bits"]
 # The suites that interleave several streams, and so run once per shape.
 const SHAPED_SUITES = ("interleaved", "substreams")

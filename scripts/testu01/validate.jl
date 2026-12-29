@@ -14,7 +14,7 @@
 #
 # Options
 #   --battery=<name>                      default smallcrush; see BATTERIES
-#   --suite=single|interleaved|substreams|bits|all
+#   --suite=single|interleaved|substreams|bits|reversed|all
 #                                         default single; `all` is single,
 #                                         interleaved and bits
 #   --generator=<name>|all                default all, the package's own;
@@ -47,13 +47,13 @@
 # Skipping. The seeds are fixed, so running a suite again reproduces its
 # p-values exactly -- which is what makes a campaign reproducible, and also why
 # re-running one is no replication. `--skip=<n>` starts the run past the first n
-# streams: `single` and `bits` take stream n+1, `interleaved` streams n+1 to
-# n+streams, and `substreams` substreams n+1 to n+streams of stream 1. Advancing
-# a stream is a jump-ahead, not a draw, so any n costs nothing; output that
-# starts past everything an earlier campaign drew is disjoint from it. The log
-# header and `summary.tsv` record n, and replay.jl reads it back so that its own
-# streams start past the run's. `--skip=0` builds exactly what this script built
-# before the option existed.
+# streams: `single`, `bits` and `reversed` take stream n+1, `interleaved`
+# streams n+1 to n+streams, and `substreams` substreams n+1 to n+streams of
+# stream 1. Advancing a stream is a jump-ahead, not a draw, so any n costs
+# nothing; output that starts past everything an earlier campaign drew is
+# disjoint from it. The log header and `summary.tsv` record n, and replay.jl
+# reads it back so that its own streams start past the run's. `--skip=0` builds
+# exactly what this script built before the option existed.
 
 include(joinpath(@__DIR__, "..", "env.jl"))
 ensure_checkout_env(@__DIR__)
@@ -173,6 +173,13 @@ const ALL_STREAMS = vcat(GENERATOR_STREAMS, EXTERNAL_STREAMS)
 #              MRG32k3a, substreams 2^76 apart, which are cuRAND's too
 # bits         the UInt32 integer path, which the Crush batteries never see:
 #              they examine the 30 most significant bits of the U(0,1) outputs
+# reversed     the same words with their bit order reversed, so that a battery
+#              of uniforms reads the low bits first: for a generator whose
+#              UInt32 is the low half of a 64-bit output (the xoshiro and
+#              xoroshiro ones), bit k of the output becomes bit 31 - k of the
+#              word, and TestU01's uniform is that word over 2^32. This is how
+#              Lemire and O'Neill (2019) make BigCrush fail the `+` scramblers,
+#              whose lowest bits are linear. Run by name only: `all` predates it.
 
 mutable struct RoundRobin{R}
     streams::Vector{R}
@@ -200,6 +207,7 @@ end
 # it reach the C side and crash there.
 _single_stream(rng) = () -> rand(rng, Float64)
 _bit_stream(rng) = () -> rand(rng, UInt32)
+_reversed_stream(rng) = () -> bitreverse(rand(rng, UInt32))
 _interleaved(streams::Vector, per::Int) =
     let g = RoundRobin(streams, 1, 0, per)
         () -> g()
@@ -229,7 +237,10 @@ function substreams_of(rng, n::Int; skip::Int = 0)
     return out
 end
 
-const SUITE_NAMES = ["single", "interleaved", "substreams", "bits"]
+const SUITE_NAMES = ["single", "interleaved", "substreams", "bits", "reversed"]
+
+"The suites whose closure returns a `UInt32`, which TestU01 takes as a bit generator."
+wordwise(suite::AbstractString) = suite in ("bits", "reversed")
 
 "The suites whose output interleaves several streams, and so has a shape."
 shaped(suite::AbstractString) = suite in ("interleaved", "substreams")
@@ -238,9 +249,9 @@ shaped(suite::AbstractString) = suite in ("interleaved", "substreams")
     source(suite, name, opts) -> Function
 
 The Julia side of one run: the closure TestU01 will call, returning a `Float64`
-in (0, 1), or a `UInt32` for the `bits` suite. `opts` needs `streams`, `values`
-and `skip`. With `skip = 0` these are the streams every campaign before
-`--skip` drew from.
+in (0, 1), or a `UInt32` for the `bits` and `reversed` suites. `opts` needs
+`streams`, `values` and `skip`. With `skip = 0` these are the streams every
+campaign before `--skip` drew from.
 """
 function source(suite::String, name::String, opts)
     suite == "substreams" &&
@@ -255,6 +266,8 @@ function source(suite::String, name::String, opts)
         return _interleaved([next_stream!(g) for _ in 1:opts.streams], opts.values)
     elseif suite == "bits"
         return _bit_stream(next_stream!(g))
+    elseif suite == "reversed"
+        return _reversed_stream(next_stream!(g))
     end
     error("unknown suite: $suite")
 end
@@ -266,7 +279,7 @@ The live TestU01 generator for one run. Free it with `TU01.free!`, or let
 `TU01.withgen` do it: the library keeps exactly one at a time.
 """
 build(suite::String, name::String, opts) =
-    suite == "bits" ? TU01.bitgen(source(suite, name, opts), name) :
+    wordwise(suite) ? TU01.bitgen(source(suite, name, opts), name) :
                       TU01.Gen(source(suite, name, opts), name)
 
 """
@@ -419,8 +432,9 @@ function plan(opts)
     for n in names
         any(p -> first(p) == n, ALL_STREAMS) || error("unknown generator: $n")
     end
-    # `all` predates the substreams suite and still means the three suites
-    # every campaign before it ran; the fourth is asked for by name.
+    # `all` predates the substreams and reversed suites and still means the
+    # three suites every campaign before them ran; those two are asked for by
+    # name.
     suites = opts.suite == "all" ? ["single", "interleaved", "bits"] : [opts.suite]
     for s in suites
         s in SUITE_NAMES || error("unknown suite: $s (one of $(join(SUITE_NAMES, ", ")), or all)")
