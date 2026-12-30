@@ -50,6 +50,11 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **The GPU figures in the documentation come from an RTX A4000**, measured on
+  a free card at `4aa46d1`: the mean of two runs, which differ by about 1%.
+  They replace one run on an RTX A1000, power-limited at 50 W, where the
+  package's fills are 2.5 to 3.3 times slower and move by 10 to 20% from one
+  run to the next.
 - **Crush's CollisionOver and Rabbit's MultinomialBitsOver are corrected.**
   The harness now corrects these statistics as it already corrected
   BigCrush's CollisionOver: Crush's tests 3 to 10, and Rabbit's test 1.
