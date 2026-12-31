@@ -5,6 +5,7 @@ using Random
 include("xorwow.jl")      # cuRAND's XORWOW, which the TestU01 harness tests
 include("taskrng.jl")     # Julia's own task streams, which it tests too
 include("defects.jl")     # the development defects, which it runs as controls
+include("draws.jl")       # the draw suites of the package's generators
 
 statewords(::Type{RandomDataStreams.LinRNG{N,S}}) where {N,S} = N
 
@@ -2254,6 +2255,8 @@ statewords(::Type{RandomDataStreams.LinRNG{N,S}}) where {N,S} = N
 end
 
 include("readme.jl")
+
+include("test_stream_jumps.jl")
 
 include("test_threads.jl")
 

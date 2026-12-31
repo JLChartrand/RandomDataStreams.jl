@@ -106,6 +106,28 @@ function MatVecModM(A::Array{Int64,2}, s::AbstractVector{Int64}, m::Int64)
 end
 
 """
+    MatVecModM!(v, o, A, m) -> v
+
+`v[o+1:o+3] = A * v[o+1:o+3] mod m`, in place and without allocating: the
+three products of a row are summed in 128 bits and reduced once. The entries
+of `A` and of `v[o+1:o+3]` must lie in `[0, m)`; the result does too, and is
+the vector `MatVecModM` returns. This is what `next_stream!` and
+`next_substream!` jump with: a program that creates a stream per replication
+pays it per stream.
+"""
+@inline function MatVecModM!(v::Vector{Int64}, o::Int, A::Matrix{Int64}, m::Int64)
+    @inbounds begin
+        s1 = UInt128(v[o+1]); s2 = UInt128(v[o+2]); s3 = UInt128(v[o+3])
+        mm = UInt128(m)
+        r1 = (UInt128(A[1,1]) * s1 + UInt128(A[1,2]) * s2 + UInt128(A[1,3]) * s3) % mm
+        r2 = (UInt128(A[2,1]) * s1 + UInt128(A[2,2]) * s2 + UInt128(A[2,3]) * s3) % mm
+        r3 = (UInt128(A[3,1]) * s1 + UInt128(A[3,2]) * s2 + UInt128(A[3,3]) * s3) % mm
+        v[o+1] = r1 % Int64; v[o+2] = r2 % Int64; v[o+3] = r3 % Int64
+    end
+    return v
+end
+
+"""
 Computes matrix A*B % m, assuming abs(s[i]) < m. Overflow-safe.
 """
 function MatMatModM(A::Array{Int64,2}, B::Array{Int64,2}, m::Int64)

@@ -106,6 +106,85 @@ const _LONG_JUMP_512 = (
     return acc
 end
 
+# Table jumps -------------------------------------------------------------------------
+#
+# A jump is linear over GF(2): the jumped state of `s` is the exclusive or of the
+# jumped states of its set bits. `_jump` finds it by stepping the generator 64N
+# times. For the two fixed jumps that delimit substreams and streams, the jumped
+# images of every byte value at every byte position of the state are tabulated
+# once, and a jump is then 8N lookups and exclusive ors instead of 64N steps.
+# That is what a program that creates many streams, one per replication say,
+# pays per stream. The tables take 64 KiB, 256 KiB and 1 MiB per jump, and are
+# built at the first jump of each kind, in about a millisecond. The test suite
+# checks them against `_jump`.
+
+mutable struct _JumpTable{N}
+    @atomic table::Union{Nothing,Vector{NTuple{N,UInt64}}}
+end
+
+const _SHORT_TABLES = (_JumpTable{2}(nothing), _JumpTable{4}(nothing), _JumpTable{8}(nothing))
+const _LONG_TABLES  = (_JumpTable{2}(nothing), _JumpTable{4}(nothing), _JumpTable{8}(nothing))
+const _TABLE_LOCK = ReentrantLock()
+
+@inline _table_index(::Val{2}) = 1
+@inline _table_index(::Val{4}) = 2
+@inline _table_index(::Val{8}) = 3
+
+"The images of every byte value at every byte position, under the jump `jump`."
+function _build_jump_table(jump::NTuple{N,UInt64}) where {N}
+    basis = Vector{NTuple{N,UInt64}}(undef, 64N)
+    for b in 0:64N-1
+        e = ntuple(i -> i == b ÷ 64 + 1 ? UInt64(1) << (b % 64) : UInt64(0), Val(N))
+        basis[b+1] = _jump(jump, e)
+    end
+    table = Vector{NTuple{N,UInt64}}(undef, 256 * 8N)
+    for k in 0:8N-1, v in 0:255
+        acc = ntuple(_ -> UInt64(0), Val(N))
+        for bit in 0:7
+            if (v >> bit) & 1 == 1
+                acc = acc .⊻ basis[8k + bit + 1]
+            end
+        end
+        table[256k + v + 1] = acc
+    end
+    return table
+end
+
+"The table of `jump`, built at the first call; any thread may make it."
+function _jump_table(cache::_JumpTable{N}, jump::NTuple{N,UInt64}) where {N}
+    t = @atomic cache.table
+    t === nothing || return t
+    lock(_TABLE_LOCK)
+    try
+        t2 = @atomic cache.table
+        t2 === nothing || return t2
+        t3 = _build_jump_table(jump)
+        @atomic cache.table = t3
+        return t3
+    finally
+        unlock(_TABLE_LOCK)
+    end
+end
+
+@inline function _table_jump(table::Vector{NTuple{N,UInt64}}, s::NTuple{N,UInt64}) where {N}
+    acc = ntuple(_ -> UInt64(0), Val(N))
+    @inbounds for w in 1:N
+        x = s[w]
+        for byte in 0:7
+            acc = acc .⊻ table[256 * (8 * (w - 1) + byte) + Int((x >> (8 * byte)) & 0xff) + 1]
+        end
+    end
+    return acc
+end
+
+"`s` moved to the start of the next substream: `_jump(_short_jump_consts(Val(N)), s)`."
+@inline _short_jumped(s::NTuple{N,UInt64}) where {N} =
+    _table_jump(_jump_table(_SHORT_TABLES[_table_index(Val(N))], _short_jump_consts(Val(N))), s)
+
+"`s` moved to the start of the next stream: `_jump(_long_jump_consts(Val(N)), s)`."
+@inline _long_jumped(s::NTuple{N,UInt64}) where {N} =
+    _table_jump(_jump_table(_LONG_TABLES[_table_index(Val(N))], _long_jump_consts(Val(N))), s)
+
 # Arbitrary (forward and backward) jumps via GF(2) polynomials ----------------------
 #
 # The state transition is multiplication by x in GF(2)[x]/p(x) where p is the
@@ -238,7 +317,7 @@ Jumps forward by 2^96 values (xoroshiro128), 2^128 (xoshiro256) or 2^256
 (xoshiro512): the start of the next non-overlapping substream.
 """
 function short_jump!(rng::LinRNG{N}) where {N}
-    rng.Cg = rng.Bg = _jump(_short_jump_consts(Val(N)), rng.Bg)
+    rng.Cg = rng.Bg = _short_jumped(rng.Bg)
     return rng
 end
 
@@ -247,7 +326,7 @@ Jumps forward by 2^96 (xoroshiro128), 2^192 (xoshiro256) or 2^384 (xoshiro512)
 values: the start of the next independent stream.
 """
 function long_jump!(rng::LinRNG{N}) where {N}
-    rng.Cg = rng.Bg = rng.Ig = _jump(_long_jump_consts(Val(N)), rng.Ig)
+    rng.Cg = rng.Bg = rng.Ig = _long_jumped(rng.Ig)
     return rng
 end
 
@@ -438,8 +517,11 @@ set_state!(gen::LinGen, seed) = srand!(gen, collect(UInt64.(seed)))
 Given an RNG generator object, returns the next RNG stream.
 """
 function next_stream!(gen::LinGen{N,S}) where {N,S}
-    seed = NTuple{N,UInt64}(gen.nextSeed)
-    gen.nextSeed .= collect(_jump(_long_jump_consts(Val(N)), seed))
+    seed = ntuple(i -> gen.nextSeed[i], Val(N))
+    next = _long_jumped(seed)
+    for i in 1:N
+        gen.nextSeed[i] = next[i]
+    end
     return LinRNG{N,S}(seed)
 end
 

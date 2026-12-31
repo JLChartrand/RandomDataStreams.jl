@@ -648,12 +648,13 @@ end
 
 # Odometer increment over the seed words, least significant word last.
 @inline function _increment_seed(seed::NTuple{K,W}) where {K,W}
-    words = collect(seed)
+    s = seed
     for i in K:-1:1
-        words[i] += one(W)
-        words[i] == zero(W) || break     # no carry out of this word
+        w = s[i] + one(W)
+        s = Base.setindex(s, w, i)
+        w == zero(W) || break            # no carry out of this word
     end
-    return NTuple{K,W}(words)
+    return s
 end
 
 """

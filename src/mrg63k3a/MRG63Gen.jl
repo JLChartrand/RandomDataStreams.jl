@@ -54,10 +54,10 @@ set_state!(rng_gen::MRG63k3aGen, seed) = srand!(rng_gen, seed)
 Given an RNG generator object, returns the next RNG stream.
 """
 function next_stream!(rng_gen::MRG63k3aGen)
-    rng = MRG63k3a(copy(rng_gen.seed))
+    rng = MRG63k3a(rng_gen.seed)     # steps a copy of the seed
 
-    rng_gen.seed[1:3] = PMF63.MatVecModM(PMF63.A1p250, view(rng_gen.seed, 1:3), PMF63.m1)
-    rng_gen.seed[4:6] = PMF63.MatVecModM(PMF63.A2p250, view(rng_gen.seed, 4:6), PMF63.m2)
+    PMF63.MatVecModM!(rng_gen.seed, 0, PMF63.A1p250, PMF63.m1)
+    PMF63.MatVecModM!(rng_gen.seed, 3, PMF63.A2p250, PMF63.m2)
 
     return rng
 end
