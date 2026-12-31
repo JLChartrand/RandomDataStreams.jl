@@ -203,8 +203,11 @@ const RJ = RandomDataStreams
                 @test RJ._increment_seed(s) === reference(s)
             end
         end
-        RJ._increment_seed((UInt32(1), typemax(UInt32)))
-        @test (@allocated RJ._increment_seed((UInt32(1), typemax(UInt32)))) == 0
+        # measured inside a function: at the top of a testset, Julia 1.10 boxes
+        # the tuple the call returns, which says nothing of the increment
+        inc_alloc(s) = (RJ._increment_seed(s); @allocated RJ._increment_seed(s))
+        @test inc_alloc((UInt32(1), typemax(UInt32))) == 0
+        @test inc_alloc((UInt64(7), typemax(UInt64), typemax(UInt64), zero(UInt64))) == 0
     end
 end
 
