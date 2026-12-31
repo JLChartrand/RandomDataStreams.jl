@@ -107,6 +107,17 @@ Brown's (1994) doubling recurrence: the state `delta` steps ahead, in
 jump is the forward jump by `2^128 - n` and costs exactly the same.
 """
 @inline function _lcg_advance(state::UInt128, delta::UInt128, mult::UInt128)
+    a, c = _lcg_jump(delta, mult)
+    return a * state + c
+end
+
+"""
+    _lcg_jump(delta, mult) -> (a, c)
+
+The affine map of `delta` steps, `s -> a * s + c` modulo `2^128`, by the same
+recurrence.
+"""
+@inline function _lcg_jump(delta::UInt128, mult::UInt128)
     acc_mult = one(UInt128)
     acc_plus = zero(UInt128)
     cur_mult = mult
@@ -121,8 +132,25 @@ jump is the forward jump by `2^128 - n` and costs exactly the same.
         cur_mult *= cur_mult
         d >>= 1
     end
-    return acc_mult * state + acc_plus
+    return (acc_mult, acc_plus)
 end
+
+# The substream and stream jumps, computed once: a jump is then one
+# multiplication and one addition instead of the 97 iterations `_lcg_advance`
+# takes for the stream distance. That is what a program that creates a stream
+# per replication pays per stream.
+const _PCG_SHORT_128 = _lcg_jump(_PCG_SHORT_JUMP, PCG_MULT_128)
+const _PCG_LONG_128  = _lcg_jump(_PCG_LONG_JUMP,  PCG_MULT_128)
+const _PCG_SHORT_CM  = _lcg_jump(_PCG_SHORT_JUMP, PCG_MULT_CM)
+const _PCG_LONG_CM   = _lcg_jump(_PCG_LONG_JUMP,  PCG_MULT_CM)
+
+@inline _pcg_short(::Val{:xsl_rr}) = _PCG_SHORT_128
+@inline _pcg_short(::Val{:dxsm})   = _PCG_SHORT_CM
+@inline _pcg_long(::Val{:xsl_rr})  = _PCG_LONG_128
+@inline _pcg_long(::Val{:dxsm})    = _PCG_LONG_CM
+
+"`state` moved by the jump `(a, c)` that `_lcg_jump` returned."
+@inline _lcg_apply(jump::NTuple{2,UInt128}, state::UInt128) = jump[1] * state + jump[2]
 
 # The generator ---------------------------------------------------------------
 
@@ -178,7 +206,7 @@ Jumps forward by 2^64 + 1 values: the start of the next non-overlapping
 substream. The distance is odd on purpose; see the implementation notes.
 """
 function short_jump!(rng::PCGRNG{V}) where {V}
-    rng.Cg = rng.Bg = _lcg_advance(rng.Bg, _PCG_SHORT_JUMP, _pcg_mult(Val(V)))
+    rng.Cg = rng.Bg = _lcg_apply(_pcg_short(Val(V)), rng.Bg)
     return rng
 end
 
@@ -188,7 +216,7 @@ independent stream. The distance is odd on purpose; see the implementation
 notes.
 """
 function long_jump!(rng::PCGRNG{V}) where {V}
-    rng.Cg = rng.Bg = rng.Ig = _lcg_advance(rng.Ig, _PCG_LONG_JUMP, _pcg_mult(Val(V)))
+    rng.Cg = rng.Bg = rng.Ig = _lcg_apply(_pcg_long(Val(V)), rng.Ig)
     return rng
 end
 
@@ -341,7 +369,7 @@ Given an RNG generator object, returns the next RNG stream.
 """
 function next_stream!(gen::PCGGen{V}) where {V}
     seed = gen.nextSeed
-    gen.nextSeed = _lcg_advance(seed, _PCG_LONG_JUMP, _pcg_mult(Val(V)))
+    gen.nextSeed = _lcg_apply(_pcg_long(Val(V)), seed)
     return PCGRNG{V}(seed)
 end
 

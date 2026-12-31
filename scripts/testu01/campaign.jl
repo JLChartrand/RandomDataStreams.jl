@@ -26,10 +26,12 @@
 #   --generator=<name>[,<name>]|all       default all, the package's own;
 #                                         cuRAND's XORWOW, XORWOW-uniform,
 #                                         Philox4x32-10-uniform, Julia's
-#                                         task streams (JuliaTasks-...) and
+#                                         task streams (JuliaTasks-...),
 #                                         the development defects
 #                                         (MRG32k3a-mantissa, PCG64-pow2,
-#                                         PCG64DXSM-pow2) by name only
+#                                         PCG64DXSM-pow2) and the draw
+#                                         suites (<name>-draw1, -draw2) by
+#                                         name only
 #   --skip=<n>                            start every job past the first n
 #                                         streams (substreams for the
 #                                         substreams suite); default 0. See

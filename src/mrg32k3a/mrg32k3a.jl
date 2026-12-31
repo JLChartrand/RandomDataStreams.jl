@@ -101,8 +101,8 @@ end
 Takes a random number generator and shifts seed to next substream.
 """
 function next_substream!(rng::MRG32k3a)::MRG32k3a
-    rng.Bg[1:3] = PMF.MatVecModM(PMF.A1p76, view(rng.Bg, 1:3), PMF.m1)
-    rng.Bg[4:6] = PMF.MatVecModM(PMF.A2p76, view(rng.Bg, 4:6), PMF.m2)
+    PMF.MatVecModM!(rng.Bg, 0, PMF.A1p76, PMF.m1)
+    PMF.MatVecModM!(rng.Bg, 3, PMF.A2p76, PMF.m2)
     for i = 1:6
         @inbounds rng.Cg[i] = rng.Bg[i]
     end

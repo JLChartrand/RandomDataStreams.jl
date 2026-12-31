@@ -20,10 +20,12 @@
 #   --generator=<name>|all                default all, the package's own;
 #                                         cuRAND's XORWOW, XORWOW-uniform,
 #                                         Philox4x32-10-uniform, Julia's
-#                                         task streams (JuliaTasks-...) and
+#                                         task streams (JuliaTasks-...),
 #                                         the development defects
 #                                         (MRG32k3a-mantissa, PCG64-pow2,
-#                                         PCG64DXSM-pow2) by name only
+#                                         PCG64DXSM-pow2) and the draw
+#                                         suites (<name>-draw1, -draw2) by
+#                                         name only
 #   --streams=<n>                         streams of the interleaved and
 #                                         substreams suites (64)
 #   --values=<n>                          values per stream in turn (1)
@@ -71,6 +73,8 @@ include(joinpath(@__DIR__, "..", "..", "test", "taskrng.jl"))
 # The two defects of the package's own development, rebuilt as positive
 # controls: checked there against what they were.
 include(joinpath(@__DIR__, "..", "..", "test", "defects.jl"))
+# The draw suites of the package's own generators, likewise: checked there.
+include(joinpath(@__DIR__, "..", "..", "test", "draws.jl"))
 
 assert_checkout(RandomDataStreams, @__DIR__)
 
@@ -106,6 +110,34 @@ const GENERATOR_STREAMS = Pair{String,Any}[
     "PCG64DXSM"       => () -> PCG64DXSMGen(seed_words(2)),
 ]
 
+# The same families seeded with an integer, through splitmix64 as the package's
+# `Gen(seed)` does: root r >= 1 of the draw suites (test/draws.jl), whose root
+# 0 is the stream generator above.
+const SEEDED_STREAMS = Dict{String,Any}(
+    "MRG32k3a"        => MRG32k3aGen,
+    "MRG63k3a"        => MRG63k3aGen,
+    "Xoroshiro128p"   => Xoroshiro128pGen,
+    "Xoroshiro128ss"  => Xoroshiro128ssGen,
+    "Xoroshiro128pp"  => Xoroshiro128ppGen,
+    "Xoshiro256p"     => Xoshiro256plusGen,
+    "Xoshiro256ss"    => Xoshiro256ssGen,
+    "Xoshiro256pp"    => Xoshiro256ppGen,
+    "Xoshiro512p"     => Xoshiro512pGen,
+    "Xoshiro512ss"    => Xoshiro512ssGen,
+    "Xoshiro512pp"    => Xoshiro512ppGen,
+    "Philox4x32-10"   => PhiloxGen,
+    "Philox4x64-10"   => Philox4x64Gen,
+    "Threefry4x32-20" => Threefry4x32Gen,
+    "Threefry4x64-20" => Threefry4x64Gen,
+    "PCG64"           => PCG64Gen,
+    "PCG64DXSM"       => PCG64DXSMGen,
+)
+
+"The draw suite `i` of the package's generator `name`: value i of each stream."
+package_draws(name::String, i::Int) =
+    StreamDrawsGen(GENERATOR_STREAMS[findfirst(p -> first(p) == name, GENERATOR_STREAMS)].second,
+                   SEEDED_STREAMS[name], i)
+
 # Generators the package does not ship, tested the same way. They are run by
 # name and never by `all`, which keeps meaning the package's own, so that every
 # `--generator=all` already documented still runs what it ran.
@@ -137,6 +169,12 @@ const GENERATOR_STREAMS = Pair{String,Any}[
 # PCG64-pow2 and PCG64DXSM-pow2 jump 2^96 between streams and 2^64 between
 # substreams instead of the package's odd distances, from the package's seed,
 # so that their stream 1 is the package's.
+#
+# `<name>-draw<i>` are the draw suites of the package's own generators, for
+# `single`: value i of the package's streams 1, 2, 3, ..., one new stream per
+# value (test/draws.jl). Stream k of such a generator is root k - 1: root 0
+# draws from the streams of every other suite, root r >= 1 from the family's
+# stream generator seeded with r, so that `--skip=1024` replays on root 1024.
 const EXTERNAL_STREAMS = Pair{String,Any}[
     "XORWOW"          => XORWOWGen,
     "XORWOW-uniform"  => () -> CurandUniformGen(XORWOWGen()),
@@ -156,6 +194,40 @@ const EXTERNAL_STREAMS = Pair{String,Any}[
     "MRG32k3a-mantissa" => MRG32k3aMantissaGen,
     "PCG64-pow2"        => () -> PCGPow2Gen{:xsl_rr}(seed_words(2)),
     "PCG64DXSM-pow2"    => () -> PCGPow2Gen{:dxsm}(seed_words(2)),
+    "MRG32k3a-draw1"        => () -> package_draws("MRG32k3a", 1),
+    "MRG32k3a-draw2"        => () -> package_draws("MRG32k3a", 2),
+    "MRG63k3a-draw1"        => () -> package_draws("MRG63k3a", 1),
+    "MRG63k3a-draw2"        => () -> package_draws("MRG63k3a", 2),
+    "Xoroshiro128p-draw1"   => () -> package_draws("Xoroshiro128p", 1),
+    "Xoroshiro128p-draw2"   => () -> package_draws("Xoroshiro128p", 2),
+    "Xoroshiro128ss-draw1"  => () -> package_draws("Xoroshiro128ss", 1),
+    "Xoroshiro128ss-draw2"  => () -> package_draws("Xoroshiro128ss", 2),
+    "Xoroshiro128pp-draw1"  => () -> package_draws("Xoroshiro128pp", 1),
+    "Xoroshiro128pp-draw2"  => () -> package_draws("Xoroshiro128pp", 2),
+    "Xoshiro256p-draw1"     => () -> package_draws("Xoshiro256p", 1),
+    "Xoshiro256p-draw2"     => () -> package_draws("Xoshiro256p", 2),
+    "Xoshiro256ss-draw1"    => () -> package_draws("Xoshiro256ss", 1),
+    "Xoshiro256ss-draw2"    => () -> package_draws("Xoshiro256ss", 2),
+    "Xoshiro256pp-draw1"    => () -> package_draws("Xoshiro256pp", 1),
+    "Xoshiro256pp-draw2"    => () -> package_draws("Xoshiro256pp", 2),
+    "Xoshiro512p-draw1"     => () -> package_draws("Xoshiro512p", 1),
+    "Xoshiro512p-draw2"     => () -> package_draws("Xoshiro512p", 2),
+    "Xoshiro512ss-draw1"    => () -> package_draws("Xoshiro512ss", 1),
+    "Xoshiro512ss-draw2"    => () -> package_draws("Xoshiro512ss", 2),
+    "Xoshiro512pp-draw1"    => () -> package_draws("Xoshiro512pp", 1),
+    "Xoshiro512pp-draw2"    => () -> package_draws("Xoshiro512pp", 2),
+    "Philox4x32-10-draw1"   => () -> package_draws("Philox4x32-10", 1),
+    "Philox4x32-10-draw2"   => () -> package_draws("Philox4x32-10", 2),
+    "Philox4x64-10-draw1"   => () -> package_draws("Philox4x64-10", 1),
+    "Philox4x64-10-draw2"   => () -> package_draws("Philox4x64-10", 2),
+    "Threefry4x32-20-draw1" => () -> package_draws("Threefry4x32-20", 1),
+    "Threefry4x32-20-draw2" => () -> package_draws("Threefry4x32-20", 2),
+    "Threefry4x64-20-draw1" => () -> package_draws("Threefry4x64-20", 1),
+    "Threefry4x64-20-draw2" => () -> package_draws("Threefry4x64-20", 2),
+    "PCG64-draw1"           => () -> package_draws("PCG64", 1),
+    "PCG64-draw2"           => () -> package_draws("PCG64", 2),
+    "PCG64DXSM-draw1"       => () -> package_draws("PCG64DXSM", 1),
+    "PCG64DXSM-draw2"       => () -> package_draws("PCG64DXSM", 2),
 ]
 
 const GENERATORS = GENERATOR_STREAMS

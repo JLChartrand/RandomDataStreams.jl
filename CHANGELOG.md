@@ -47,8 +47,47 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   - Under a protocol fixed in advance, the mantissa words fail Alphabit and
     Rabbit, and PCG64's streams fail BigCrush in all four interleaved shapes.
     PCG64DXSM's pass all four.
+- **The harness runs the package's generators one value per stream.**
+  `--generator=<name>-draw1` and `<name>-draw2`, for each of the seventeen
+  generators, give `single` the first or the second value of streams 1, 2, 3,
+  …, one new stream per value, as `JuliaTasks-…-draw<i>` does for Julia's
+  tasks.
+  - Stream 1 of such a generator draws from the streams of every other suite.
+    Stream k > 1 draws from the family's stream generator seeded with k − 1, so
+    `--skip` and `replay.jl` move to other roots.
+  - `test/draws.jl` builds them, and the test suite checks them against
+    explicit loops. A BigCrush run creates some 2³⁸ streams, more than the 2³²
+    that xoroshiro128 and the PCGs document: the validation page says what
+    that changes.
 
 ### Changed
+
+- **Creating a stream or a substream is faster, and the streams are the
+  same.** `next_stream!`, `next_substream!` and `long_jump!` change in four
+  places:
+  - xoshiro and xoroshiro jump with tables: the images of every byte at every
+    position of the state, built at the first jump of each kind (64 KiB,
+    256 KiB and 1 MiB per jump for 128-, 256- and 512-bit states). A jump is
+    then 8N lookups instead of 64N steps.
+  - MRG32k3a and MRG63k3a multiply by the jump matrices in place, with
+    128-bit row sums reduced once, instead of allocating three vectors per
+    jump. MRG63k3a's constructor steps its seed once instead of three times.
+  - PCG64 and PCG64DXSM apply each jump as a precomputed affine map, one
+    multiplication and one addition, instead of walking the bits of the
+    distance.
+  - The counter-based generators increment their key in a tuple instead of a
+    vector.
+
+  A new stream and its first value, on an Intel Core i7-13700, take 10.5 ns
+  instead of 98 for xoroshiro128, 39 instead of 175 for xoshiro256, 154
+  instead of 873 for xoshiro512, 51 instead of 148 for MRG32k3a, 68 instead
+  of 528 for MRG63k3a, 1.5 instead of 113 for PCG64, and 5 to 13 instead of
+  11 to 32 for the counter-based generators. The test suite checks the new
+  jumps against the old computations: the tables against stepping the
+  generator, the products against `MatVecModM`, PCG's maps against modular
+  exponentiation. The streams were also compared bit for bit with 311a34b:
+  for each generator, 300,000 streams, 30,000 more for each of three integer
+  seeds, and five substreams of the first 200.
 
 - **The GPU figures in the documentation come from an RTX A4000**, measured on
   a free card at `4aa46d1`: the mean of two runs, which differ by about 1%.

@@ -290,6 +290,30 @@ streams pass all four, although they share the same 96 bits: its output
 function, which multiplies the high half of the state by the low half, hides
 them from the batteries.
 
+### The package's generators, one value per stream
+
+`--generator=<name>-draw1` and `--generator=<name>-draw2`, for each of the
+seventeen generators `all` stands for, give the package's own streams the view
+of Julia's tasks above, for `single`: value k is the first or the second value
+of stream k, and every value comes from a new stream. Stream 1 of the harness's
+generator draws from the streams of every other suite; stream k > 1 from the
+family's stream generator seeded with the integer k − 1, so that `--skip`, and
+with it `replay.jl`, moves to other roots as it moves to other root seeds for
+the tasks. `test/draws.jl` builds them, and the test suite checks them against
+explicit loops.
+
+A BigCrush run creates some 2³⁸ streams. For the generators whose streams are
+jumps along one linear recurrence, the first values of successive streams are
+the recurrence with the jump as its transition, and the second values the same
+sequence one step further: draw 2 adds little to draw 1. For the counter-based
+generators, the two draws come from different words of each key's first block.
+Five generators document 2³² streams: the three xoroshiro128 and the two PCGs,
+whose streams are about 2⁹⁶ steps apart in a period of about 2¹²⁸. Past 2³²,
+stream k + 2³² starts inside stream k: one step after its start for
+xoroshiro128, 2⁶⁴ + 2³² steps after it for PCG. The starts are still distinct,
+since the jump is prime to the period, so a run never sees the same state
+twice.
+
 Each run writes three things. TestU01's own report goes to its own log:
 per-test reports are on by default, because they are the canonical artefact to
 archive and because they make a long run observable — the log fills as tests

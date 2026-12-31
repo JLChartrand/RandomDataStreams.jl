@@ -24,10 +24,14 @@ const checkseed63 = PMF63.checkseed
 Advances a state vector by one step, seed representation -> internal.
 """
 function _step63(v::AbstractVector{<:Integer})
+    i0 = firstindex(v)
+    checkbounds(v, i0 + 5)
     w = Vector{Int}(undef, 6)
-    x = Int64.(collect(v))
-    w[1:3] = PMF63.MatVecModM(PMF63.A1p0, view(x, 1:3), PMF63.m1)
-    w[4:6] = PMF63.MatVecModM(PMF63.A2p0, view(x, 4:6), PMF63.m2)
+    for i in 1:6
+        w[i] = Int64(v[i0+i-1])
+    end
+    PMF63.MatVecModM!(w, 0, PMF63.A1p0, PMF63.m1)
+    PMF63.MatVecModM!(w, 3, PMF63.A2p0, PMF63.m2)
     return w
 end
 
@@ -75,7 +79,8 @@ mutable struct MRG63k3a <: AbstractStreamableRNG
     Ig::Vector{Int64}  # the start point of the current stream
     function MRG63k3a(x::Vector{Int} = PMF63.DEFAULT_SEED)
         @assert(PMF63.checkseed(x))
-        return new(_step63(x), _step63(x), _step63(x))
+        w = _step63(x)
+        return new(w, copy(w), copy(w))
     end
     function MRG63k3a(x::Vector{Int}, y::Vector{Int}, z::Vector{Int})
         @assert(PMF63.checkseed(x))
@@ -167,8 +172,8 @@ Takes a random number generator and shifts seed to next substream, `2^150`
 numbers ahead.
 """
 function next_substream!(rng::MRG63k3a)::MRG63k3a
-    rng.Bg[1:3] = PMF63.MatVecModM(PMF63.A1p150, view(rng.Bg, 1:3), PMF63.m1)
-    rng.Bg[4:6] = PMF63.MatVecModM(PMF63.A2p150, view(rng.Bg, 4:6), PMF63.m2)
+    PMF63.MatVecModM!(rng.Bg, 0, PMF63.A1p150, PMF63.m1)
+    PMF63.MatVecModM!(rng.Bg, 3, PMF63.A2p150, PMF63.m2)
     for i = 1:6
         @inbounds rng.Cg[i] = rng.Bg[i]
     end
