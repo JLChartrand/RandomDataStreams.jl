@@ -158,6 +158,12 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   does that for a broken bit stream. `replay.jl` then refused the run as
   interrupted. It now also accepts a summary whose list of suspects is closed.
   Truncated logs are still refused.
+- **`replay.jl` no longer prints p-values near 1 as "1".** It wrote a
+  corrected p-value to two significant digits, so 0.99708, a pass, read
+  "corrected 1", and its list of replays, at six, rounded 1 − 3·10⁻⁹ the same
+  way. Both now keep six digits, and write a p-value closer to 1 than 10⁻⁴ as
+  TestU01 does, "1 - 3.0e-09". Only the console changes: `replay-pvalues.tsv`
+  and the classification already used the full value.
 - **The power-of-two PCG layout is described exactly.** The comment in
   `src/pcg/pcg.jl` and the implementation notes said the streams' states
   "agree in their low 98 bits up to an arithmetic progression". In fact the

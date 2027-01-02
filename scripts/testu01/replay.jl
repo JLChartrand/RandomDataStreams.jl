@@ -354,6 +354,12 @@ function fits_one_call(battery::Symbol, tests, reps::Integer)
                 for c in calls), "\n"))
 end
 
+# A p-value for the reader. A fixed number of significant digits rounds the
+# ones near 1 up to "1" (0.99708 to two digits, 1 - 3e-9 to six), which reads
+# as a failure whatever the p-value is; near 1, what matters is the distance
+# to it, written as TestU01 writes it, "1 - 3.0e-09".
+pshow(p::Real) = 0 < 1 - p < 1e-4 ? @sprintf("1 - %.1e", 1 - p) : @sprintf("%.6g", p)
+
 function main(args)
     opts = parse_args(args)
 
@@ -367,7 +373,7 @@ function main(args)
         for (t, name, p) in flagged
             @printf("  test %3d  %-32s p = %s", t, name, p)
             if haskey(fixed, t)
-                @printf(", corrected %.2g", fixed[t])
+                print(", corrected ", pshow(fixed[t]))
                 TU01.classify(fixed[t]) === :pass && t ∉ opts.tests &&
                     print(": not a suspect, not replayed")
             end
@@ -469,8 +475,8 @@ function main(args)
     @printf("    done in %.1f s\n", elapsed)
     println()
     for st in stats
-        @printf("  %3d  %-34s p = %-24g", st.index, st.name, st.p)
-        st.corrected === nothing || @printf(" corrected %-24g", st.corrected)
+        @printf("  %3d  %-34s p = %-24s", st.index, st.name, pshow(st.p))
+        st.corrected === nothing || @printf(" corrected %-24s", pshow(st.corrected))
         TU01.classify(st) === :pass || print(" <-- ", TU01.classify(st))
         println()
     end
